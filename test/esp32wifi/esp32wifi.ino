@@ -12,7 +12,7 @@
 
 #include <WiFi.h> //Wifi library
 
-#inlcude "password.h"
+#include "password.h"
 
 
 // Recommendation. The following information is sensitive. Better

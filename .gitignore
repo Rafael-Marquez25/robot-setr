@@ -1,2 +1,3 @@
-/test/esp32wifi/password.h
+*password.h
 /libraries
+.vscode
