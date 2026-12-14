@@ -31,7 +31,7 @@ static void serial_task(void *params) {
   while(1) {
     if(serial_link_read(frame)) {
       // Si mandamos GO, la carrera EMPIEZA
-      if(strcmp(frame, CMD_GO) == 0) {
+      if(strcmp(frame, CMD_GO) == 0 && !race_started) {
         send_event(EVT_ACK);
         race_started = true;
       }
@@ -64,7 +64,8 @@ static void line_task(void *params) {
         follow_line(error);
       }
     }
-    Serial.println(now_ms - last_ms);
+
+    //Serial.println(now_ms - last_ms);
     last_ms = now_ms;
     xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(LINE_TASK_PERIOD_MS));
   }
