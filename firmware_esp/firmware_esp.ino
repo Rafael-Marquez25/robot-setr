@@ -26,7 +26,7 @@ static uint32_t last_wifi_attempt_ms;
 static uint32_t last_mqtt_attempt_ms;
 static uint32_t last_mqtt_activity_ms;
 
-// P15 registrará este instante al publicar START_LAP.
+static bool lap_start_attempted = false;
 static bool lap_active = false;
 static uint32_t lap_started_at_ms;
 
@@ -67,10 +67,14 @@ static void maintain_connection() {
     }
 }
 
-static void publish_event(const char *action, const char *field = nullptr, uint32_t value = 0) {
-    if (WiFi.status() != WL_CONNECTED || !mqtt.connected()) {
+static bool mqtt_ready() {
+    return WiFi.status() == WL_CONNECTED && mqtt.connected();
+}
+
+static bool publish_event(const char *action, const char *field = nullptr, uint32_t value = 0) {
+    if (!mqtt_ready()) {
         Serial.printf("Evento descartado sin conexión MQTT: %s\n", action);
-        return;
+        return false;
     }
 
     JsonDocument message;
@@ -87,16 +91,37 @@ static void publish_event(const char *action, const char *field = nullptr, uint3
     const size_t length = serializeJson(message, payload, sizeof(payload));
     if (message.overflowed() || length >= sizeof(payload)) {
         Serial.printf("No se pudo construir el JSON de %s\n", action);
-        return;
+        return false;
     }
 
     if (event_publisher.publish(payload)) {
         last_mqtt_activity_ms = millis();
         Serial.println(payload);
-    } else {
-        client.stop();
-        Serial.printf("Error al publicar %s por MQTT\n", action);
+        return true;
     }
+
+    client.stop();
+    Serial.printf("Error al publicar %s por MQTT\n", action);
+    return false;
+}
+
+static void try_start_lap() {
+    if (lap_start_attempted || !mqtt_ready()) {
+        return;
+    }
+
+    // Si se pierde la confirmación, repetir el envío podría duplicar START_LAP.
+    lap_start_attempted = true;
+    const uint32_t started_at_ms = millis();
+    if (!publish_event("START_LAP") || !mqtt_ready()) {
+        Serial.println("Arranque cancelado. Reinicia el ESP para volver a intentarlo.");
+        return;
+    }
+
+    lap_started_at_ms = started_at_ms;
+    lap_active = true;
+    send_event(CMD_GO);
+    Serial.println("GO enviado");
 }
 
 static bool parse_value(const char *text, uint32_t &value) {
@@ -173,4 +198,5 @@ void loop() {
         }
     }
     maintain_connection();
+    try_start_lap();
 }
