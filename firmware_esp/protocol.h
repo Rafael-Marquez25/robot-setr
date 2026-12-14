@@ -15,7 +15,9 @@
 #define EVT_ACK "ACK"
 #define EVT_LINE_LOST "LL"
 #define EVT_OBSTACLE "OB"
+#define EVT_END_LAP "EL"
 #define EVT_SEARCH_START "SS" //Buscamos la LINEA
+#define EVT_SEARCH_END "SE"
 #define EVT_LINE_FOUND "LF"
 #define EVT_VISIBLE_LINE "VL"
 

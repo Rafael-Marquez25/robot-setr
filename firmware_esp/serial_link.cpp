@@ -3,6 +3,8 @@
 void serial_link_init() {
     const int rx_pin = 33;
     const int tx_pin = 4;
+    // Conserva tramas durante las esperas de la conexión MQTT.
+    Serial2.setRxBufferSize(2048);
     Serial2.begin(BAUD_RATE, SERIAL_8N1, rx_pin, tx_pin);
 }
 
@@ -42,8 +44,7 @@ bool serial_link_read(char *frame) {
 
             return true;
         } else if (inside_frame) {
-            // Si llega letra noral estando dentro, guadamos en el buffer
-            if (len < MAX_LEN_FRAME) {
+            if (len < MAX_LEN_FRAME && c >= ' ' && c <= '~') {
                 buffer[len] = c;
                 len++;
             } else {

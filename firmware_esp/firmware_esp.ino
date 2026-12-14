@@ -1,17 +1,176 @@
+#include <WiFi.h>
+#include <Adafruit_MQTT.h>
+#include <Adafruit_MQTT_Client.h>
+#include <ArduinoJson.h>
+#include <errno.h>
+
+#include "password.h"
 #include "protocol.h"
 #include "serial_link.h"
+
+#if !defined(MQTT_TEAM_ID) || !defined(MQTT_TEAM_NAME)
+#error "Define MQTT_TEAM_ID y MQTT_TEAM_NAME en firmware_esp/password.h"
+#endif
+
+constexpr char MQTT_SERVER[] = "193.147.79.117";
+constexpr uint16_t MQTT_PORT = 21883;
+constexpr char MQTT_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/";
+constexpr uint32_t WIFI_RETRY_MS = 10000;
+constexpr uint32_t MQTT_RETRY_MS = 5000;
+constexpr uint32_t MQTT_KEEPALIVE_MS = 60000;
+
+static WiFiClient client;
+static Adafruit_MQTT_Client mqtt(&client, MQTT_SERVER, MQTT_PORT);
+static Adafruit_MQTT_Publish event_publisher(&mqtt, MQTT_TOPIC, MQTT_QOS_1);
+static uint32_t last_wifi_attempt_ms;
+static uint32_t last_mqtt_attempt_ms;
+static uint32_t last_mqtt_activity_ms;
+
+// P15 registrará este instante al publicar START_LAP.
+static bool lap_active = false;
+static uint32_t lap_started_at_ms;
+
+static void maintain_connection() {
+    const uint32_t now = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+        client.stop();
+        if (now - last_wifi_attempt_ms >= WIFI_RETRY_MS) {
+            last_wifi_attempt_ms = now;
+            WiFi.reconnect();
+        }
+        return;
+    }
+
+    if (!mqtt.connected()) {
+        if (now - last_mqtt_attempt_ms >= MQTT_RETRY_MS) {
+            const int8_t result = mqtt.connect();
+            last_mqtt_attempt_ms = millis();
+            if (result == 0) {
+                last_mqtt_activity_ms = last_mqtt_attempt_ms;
+                Serial.println("MQTT conectado");
+            } else {
+                client.stop();
+                Serial.println(mqtt.connectErrorString(result));
+            }
+        }
+        return;
+    }
+
+    // PINGREQ mantiene la sesión MQTT abierta durante los períodos sin eventos.
+    if (now - last_mqtt_activity_ms >= MQTT_KEEPALIVE_MS) {
+        if (mqtt.ping(1)) {
+            last_mqtt_activity_ms = millis();
+        } else {
+            client.stop();
+            Serial.println("Broker MQTT sin respuesta");
+        }
+    }
+}
+
+static void publish_event(const char *action, const char *field = nullptr, uint32_t value = 0) {
+    if (WiFi.status() != WL_CONNECTED || !mqtt.connected()) {
+        Serial.printf("Evento descartado sin conexión MQTT: %s\n", action);
+        return;
+    }
+
+    JsonDocument message;
+    message["team_name"] = MQTT_TEAM_NAME;
+    message["id"] = MQTT_TEAM_ID;
+    message["action"] = action;
+    if (field != nullptr && strcmp(field, "value") == 0) {
+        message["value"] = value / 10.0;
+    } else if (field != nullptr) {
+        message[field] = value;
+    }
+
+    char payload[256];
+    const size_t length = serializeJson(message, payload, sizeof(payload));
+    if (message.overflowed() || length >= sizeof(payload)) {
+        Serial.printf("No se pudo construir el JSON de %s\n", action);
+        return;
+    }
+
+    if (event_publisher.publish(payload)) {
+        last_mqtt_activity_ms = millis();
+        Serial.println(payload);
+    } else {
+        client.stop();
+        Serial.printf("Error al publicar %s por MQTT\n", action);
+    }
+}
+
+static bool parse_value(const char *text, uint32_t &value) {
+    if (*text == '\0' || text[strspn(text, "0123456789")] != '\0') {
+        return false;
+    }
+
+    errno = 0;
+    const unsigned long parsed = strtoul(text, nullptr, 10);
+    if (errno == ERANGE || parsed > UINT32_MAX) {
+        return false;
+    }
+    value = parsed;
+    return true;
+}
+
+static bool handle_frame(char *frame) {
+    char *separator = strchr(frame, VALUE_SEPARATOR);
+    if (separator != nullptr) {
+        *separator = '\0';
+        uint32_t value;
+        if (!parse_value(separator + 1, value)) {
+            return false;
+        }
+
+        if (strcmp(frame, EVT_OBSTACLE) == 0 && value > 0) {
+            publish_event("OBSTACLE_DETECTED", "distance", value);
+        } else if (strcmp(frame, EVT_VISIBLE_LINE) == 0 && value <= 1000) {
+            publish_event("VISIBLE_LINE", "value", value);
+        } else {
+            return false;
+        }
+    } else if (strcmp(frame, EVT_ACK) == 0) {
+        Serial.println("ACK recibido");
+    } else if (strcmp(frame, EVT_LINE_LOST) == 0) {
+        publish_event("LINE_LOST");
+    } else if (strcmp(frame, EVT_END_LAP) == 0) {
+        if (lap_active) {
+            const uint32_t elapsed_ms = millis() - lap_started_at_ms;
+            lap_active = false;
+            publish_event("END_LAP", "time", elapsed_ms);
+        } else {
+            Serial.println("EL ignorado: no hay una vuelta activa");
+        }
+    } else if (strcmp(frame, EVT_SEARCH_START) == 0) {
+        publish_event("INIT_LINE_SEARCH");
+    } else if (strcmp(frame, EVT_SEARCH_END) == 0) {
+        publish_event("STOP_LINE_SEARCH");
+    } else if (strcmp(frame, EVT_LINE_FOUND) == 0) {
+        publish_event("LINE_FOUND");
+    } else {
+        return false;
+    }
+    return true;
+}
 
 void setup() {
     Serial.begin(115200);
     serial_link_init();
-    send_event(CMD_GO);
-    Serial.println("GO enviado");
+
+    client.setConnectionTimeout(1000);
+    last_wifi_attempt_ms = millis();
+    last_mqtt_attempt_ms = last_wifi_attempt_ms - MQTT_RETRY_MS;
+    WiFi.mode(WIFI_STA);
+    WiFi.begin("eduroam", WPA2_AUTH_PEAP, EAP_IDENTITY, EAP_USERNAME, EAP_PASSWORD);
+    Serial.println("Conectando a eduroam");
 }
 
 void loop() {
     char frame[MAX_LEN_FRAME + 1];
-
-    if (serial_link_read(frame) && strcmp(frame, EVT_ACK) == 0) {
-        Serial.println("ACK recibido");
+    while (serial_link_read(frame)) {
+        if (!handle_frame(frame)) {
+            Serial.println("Trama serie inválida");
+        }
     }
+    maintain_connection();
 }
