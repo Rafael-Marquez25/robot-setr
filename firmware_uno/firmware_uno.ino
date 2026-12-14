@@ -31,7 +31,7 @@ static void serial_task(void *params) {
   while(1) {
     if(serial_link_read(frame)) {
       // Si mandamos GO, la carrera EMPIEZA
-      if(strcmp(frame, CMD_GO) == 0) {
+      if(strcmp(frame, CMD_GO) == 0 && !race_started) {
         send_event(EVT_ACK);
         race_started = true;
       }
@@ -48,6 +48,7 @@ static void line_task(void *params) {
   struct ir_values ir;
   int error;
   bool line_visible;
+  bool line_lost = false;
 
   while(1) {
     //MEDIR (TEMPORALMENTE, ELIMINAR), comprobar que cumple de verad cada 30ms
@@ -61,10 +62,18 @@ static void line_task(void *params) {
     if(race_started && !race_finished) {
       //Aquí usamos el error para correguir los moores
       if (line_visible) {
+        line_lost = false;
         follow_line(error);
+      } else {
+        stop_motors();
+        if(!line_lost) {
+          send_event(EVT_LINE_LOST);
+          line_lost = true;
+        }
       }
     }
-    Serial.println(now_ms - last_ms);
+
+    //Serial.println(now_ms - last_ms);
     last_ms = now_ms;
     xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(LINE_TASK_PERIOD_MS));
   }
