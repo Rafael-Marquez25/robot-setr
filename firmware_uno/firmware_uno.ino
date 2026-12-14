@@ -5,6 +5,7 @@
 #include "motors.h"
 #include "ir_sensor.h"
 #include "line_control.h"
+#include "led.h"
 
 #define SERIAL_TASK_PERIOD_MS 60
 #define SERIAL_TASK_PRIORITY 1
@@ -55,6 +56,7 @@ static void line_task(void *params) {
 
     read_ir(&ir);
     line_visible = compute_line_error(&ir, &error);
+    update_led(line_visible); //LED verde si tiene línea
 
     if(race_started && !race_finished) {
       //Aquí usamos el error para correguir los moores
@@ -85,6 +87,7 @@ static void obstacle_task(void *params) {
 void setup() {
   motors_init();
   serial_link_init();
+  led_init();
 
   xTaskCreate(serial_task, "serial", SERIAL_TASK_STACK, NULL, SERIAL_TASK_PRIORITY, NULL);
   xTaskCreate(line_task, "line", LINE_TASK_STACK, NULL, LINE_TASK_PRIORITY, NULL);
