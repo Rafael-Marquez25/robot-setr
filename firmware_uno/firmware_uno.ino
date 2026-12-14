@@ -4,6 +4,7 @@
 #include "serial_link.h"
 #include "motors.h"
 #include "ir_sensor.h"
+#include "line_control.h"
 
 #define SERIAL_TASK_PERIOD_MS 60
 #define SERIAL_TASK_PRIORITY 1
@@ -57,6 +58,9 @@ static void line_task(void *params) {
 
     if(race_started && !race_finished) {
       //Aquí usamos el error para correguir los moores
+      if (line_visible) {
+        follow_line(error);
+      }
     }
     Serial.println(now_ms - last_ms);
     last_ms = now_ms;
