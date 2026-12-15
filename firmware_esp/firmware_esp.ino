@@ -2,6 +2,7 @@
 #include <Adafruit_MQTT.h>
 #include <Adafruit_MQTT_Client.h>
 #include <ArduinoJson.h>
+#include <TimerOne.h>
 #include <errno.h>
 
 #include "password.h"
@@ -18,17 +19,27 @@ constexpr char MQTT_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/";
 constexpr uint32_t WIFI_RETRY_MS = 10000;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 constexpr uint32_t MQTT_KEEPALIVE_MS = 60000;
+constexpr unsigned long LAP_PING_PERIOD_US = 4000000UL;
 
 static WiFiClient client;
 static Adafruit_MQTT_Client mqtt(&client, MQTT_SERVER, MQTT_PORT);
-static Adafruit_MQTT_Publish event_publisher(&mqtt, MQTT_TOPIC, MQTT_QOS_1);
 static uint32_t last_wifi_attempt_ms;
 static uint32_t last_mqtt_attempt_ms;
 static uint32_t last_mqtt_activity_ms;
 
-// P15 registrará este instante al publicar START_LAP.
+static bool lap_start_attempted = false;
 static bool lap_active = false;
 static uint32_t lap_started_at_ms;
+static volatile bool lap_ping_pending = false;
+
+static void on_lap_ping_timer() {
+    lap_ping_pending = true;
+}
+
+static void stop_lap_ping_timer() {
+    Timer1.stop();
+    lap_ping_pending = false;
+}
 
 static void maintain_connection() {
     const uint32_t now = millis();
@@ -67,10 +78,15 @@ static void maintain_connection() {
     }
 }
 
-static void publish_event(const char *action, const char *field = nullptr, uint32_t value = 0) {
-    if (WiFi.status() != WL_CONNECTED || !mqtt.connected()) {
+static bool mqtt_ready() {
+    return WiFi.status() == WL_CONNECTED && mqtt.connected();
+}
+
+static bool publish_event(const char *action, const char *field = nullptr,
+                          uint32_t value = 0, uint8_t qos = MQTT_QOS_1) {
+    if (!mqtt_ready()) {
         Serial.printf("Evento descartado sin conexión MQTT: %s\n", action);
-        return;
+        return false;
     }
 
     JsonDocument message;
@@ -87,16 +103,57 @@ static void publish_event(const char *action, const char *field = nullptr, uint3
     const size_t length = serializeJson(message, payload, sizeof(payload));
     if (message.overflowed() || length >= sizeof(payload)) {
         Serial.printf("No se pudo construir el JSON de %s\n", action);
+        return false;
+    }
+
+    if (mqtt.publish(MQTT_TOPIC, payload, qos)) {
+        last_mqtt_activity_ms = millis();
+        Serial.println(payload);
+        return true;
+    }
+
+    client.stop();
+    Serial.printf("Error al publicar %s por MQTT\n", action);
+    return false;
+}
+
+static void publish_pending_ping() {
+    if (!lap_active) {
         return;
     }
 
-    if (event_publisher.publish(payload)) {
-        last_mqtt_activity_ms = millis();
-        Serial.println(payload);
-    } else {
-        client.stop();
-        Serial.printf("Error al publicar %s por MQTT\n", action);
+    noInterrupts();
+    const bool ping_due = lap_ping_pending;
+    lap_ping_pending = false;
+    interrupts();
+
+    if (ping_due) {
+        publish_event("PING", "time", millis() - lap_started_at_ms, MQTT_QOS_0);
     }
+}
+
+static void try_start_lap() {
+    if (lap_start_attempted || !mqtt_ready()) {
+        return;
+    }
+
+    // Si se pierde la confirmación, repetir el envío podría duplicar START_LAP.
+    lap_start_attempted = true;
+    Timer1.restart();
+    const uint32_t started_at_ms = millis();
+    Timer1.start();
+    if (!publish_event("START_LAP") || !mqtt_ready()) {
+        stop_lap_ping_timer();
+        Serial.println("Arranque cancelado. Reinicia el ESP para volver a intentarlo.");
+        return;
+    }
+
+    lap_ping_pending = false;
+    lap_started_at_ms = started_at_ms;
+    lap_active = true;
+    send_event(CMD_GO);
+    Serial.println("GO enviado");
+    publish_event("PING", "time", 0, MQTT_QOS_0);
 }
 
 static bool parse_value(const char *text, uint32_t &value) {
@@ -137,6 +194,7 @@ static bool handle_frame(char *frame) {
         if (lap_active) {
             const uint32_t elapsed_ms = millis() - lap_started_at_ms;
             lap_active = false;
+            stop_lap_ping_timer();
             publish_event("END_LAP", "time", elapsed_ms);
         } else {
             Serial.println("EL ignorado: no hay una vuelta activa");
@@ -157,6 +215,12 @@ void setup() {
     Serial.begin(115200);
     serial_link_init();
 
+    // TimerOne 1.2 (953f240): initialize(1) fija un tick de 1 µs en ESP32.
+    Timer1.initialize(1);
+    Timer1.attachInterrupt(on_lap_ping_timer);
+    Timer1.setPeriod(LAP_PING_PERIOD_US);
+    Timer1.stop();
+
     client.setConnectionTimeout(1000);
     last_wifi_attempt_ms = millis();
     last_mqtt_attempt_ms = last_wifi_attempt_ms - MQTT_RETRY_MS;
@@ -172,5 +236,7 @@ void loop() {
             Serial.println("Trama serie inválida");
         }
     }
+    publish_pending_ping();
     maintain_connection();
+    try_start_lap();
 }
