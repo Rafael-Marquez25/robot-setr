@@ -1,5 +1,6 @@
 #include <Arduino_FreeRTOS.h>
 
+#include "Ultrasounds.h"
 #include "protocol.h"
 #include "serial_link.h"
 #include "motors.h"
@@ -15,9 +16,16 @@
 #define LINE_TASK_PRIORITY 3
 #define LINE_TASK_STACK 192
 
-#define OBSTACLE_TASK_PERIOD_MS 60
+#define OBSTACLE_TASK_PERIOD_TICKS 4 // Aproximadamente 64 ms en el UNO
 #define OBSTACLE_TASK_PRIORITY 2
 #define OBSTACLE_TASK_STACK 160
+
+static const byte PIN_TRIGGER = 13;
+static const byte PIN_ECHO = 12;
+static const float ULTRASOUND_MIN_CM = 2.0f;
+static const float OBSTACLE_STOP_CM = 10.0f;
+
+static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
 volatile bool race_started = false;
 volatile bool race_finished = false;
@@ -85,10 +93,16 @@ static void obstacle_task(void *params) {
 
   while(1) {
     if(race_started && !race_finished) {
-      // Obstáculo (P20): medir, y si está cerca parar motores,
-      // poner race_finished = true y enviar {OB:cm}
+      float distance_cm;
+      if (ultrasounds.getUltrasounds(distance_cm) &&
+          distance_cm >= ULTRASOUND_MIN_CM && distance_cm <= OBSTACLE_STOP_CM) {
+        race_finished = true;
+        stop_motors();
+        send_event_value(EVT_OBSTACLE, static_cast<int>(distance_cm + 0.5f));
+        send_event(EVT_END_LAP);
+      }
     }
-    xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(OBSTACLE_TASK_PERIOD_MS));
+    xTaskDelayUntil(&last_wake, OBSTACLE_TASK_PERIOD_TICKS);
   }
 
 }
@@ -97,6 +111,7 @@ void setup() {
   motors_init();
   serial_link_init();
   led_init();
+  ultrasounds.iniUltasounds();
 
   xTaskCreate(serial_task, "serial", SERIAL_TASK_STACK, NULL, SERIAL_TASK_PRIORITY, NULL);
   xTaskCreate(line_task, "line", LINE_TASK_STACK, NULL, LINE_TASK_PRIORITY, NULL);
