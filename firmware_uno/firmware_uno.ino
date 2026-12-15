@@ -20,8 +20,6 @@
 #define OBSTACLE_TASK_PRIORITY 2
 #define OBSTACLE_TASK_STACK 160
 
-#define SEARCH_SIDE_SPEED 200
-#define SEARCH_INSIDE_SPEED 70
 #define SEARCH_TIMEOUT_MS 2000
 
 static const byte PIN_TRIGGER = 13;
@@ -96,13 +94,8 @@ static void line_task(void *params) {
           line_lost = true;
         }
         if (xTaskGetTickCount() - search_start < pdMS_TO_TICKS(SEARCH_TIMEOUT_MS)) {
-          if (last_error > 0) {
-            set_left_motor(SEARCH_SIDE_SPEED);
-            set_right_motor(SEARCH_INSIDE_SPEED);
-          } else {
-            set_left_motor(SEARCH_INSIDE_SPEED);
-            set_right_motor(SEARCH_SIDE_SPEED);
-          }
+          // Giramos como si la línea estuviera en el extremo donde la vimos por última vez
+          follow_line(last_error > 0 ? IR_SCALE : -IR_SCALE);
         } else {
           stop_motors();
           race_finished = true;
