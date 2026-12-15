@@ -20,6 +20,9 @@
 #define OBSTACLE_TASK_PRIORITY 2
 #define OBSTACLE_TASK_STACK 160
 
+#define SEARCH_SPEED 80
+#define SEARCH_TIMEOUT_MS 2000
+
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;
 static const float ULTRASOUND_MIN_CM = 2.0f;
@@ -55,8 +58,10 @@ static void line_task(void *params) {
   TickType_t last_wake = xTaskGetTickCount();
   struct ir_values ir;
   int error;
+  int last_error = 0;
   bool line_visible;
   bool line_lost = false;
+  TickType_t search_start = 0;
 
   while(1) {
     //MEDIR (TEMPORALMENTE, ELIMINAR), comprobar que cumple de verad cada 30ms
@@ -70,13 +75,32 @@ static void line_task(void *params) {
     if(race_started && !race_finished) {
       //Aquí usamos el error para correguir los moores
       if (line_visible) {
-        line_lost = false;
+        if (line_lost) {
+          send_event(EVT_LINE_FOUND);
+          line_lost = false;
+        }
+        if (error != 0) {
+          last_error = error;
+        }
         follow_line(error);
       } else {
-        stop_motors();
         if(!line_lost) {
           send_event(EVT_LINE_LOST);
+          send_event(EVT_SEARCH_START);
+          search_start = xTaskGetTickCount();
           line_lost = true;
+        }
+        if (xTaskGetTickCount() - search_start < pdMS_TO_TICKS(SEARCH_TIMEOUT_MS)) {
+          if (last_error > 0) {
+            set_left_motor(SEARCH_SPEED);
+            set_right_motor(-SEARCH_SPEED);
+          } else {
+            set_left_motor(-SEARCH_SPEED);
+            set_right_motor(SEARCH_SPEED);
+          }
+        } else {
+          stop_motors();
+          race_finished = true;
         }
       }
     }
