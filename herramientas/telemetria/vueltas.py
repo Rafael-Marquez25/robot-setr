@@ -85,6 +85,12 @@ class Monitor:
         """Última vuelta terminada."""
         return next((v for v in reversed(self.vueltas) if v.estado != EN_CURSO), None)
 
+    @property
+    def mejor(self) -> Vuelta | None:
+        """Vuelta completada más rápida."""
+        return min((v for v in self.vueltas if v.estado == COMPLETADA),
+                   key=lambda v: v.tiempo_ms, default=None)
+
     def conexion(self, conectado: bool, t: float) -> None:
         """Avisa de que la herramienta (no el coche) se conecta o se desconecta."""
         if not conectado and self.actual:
@@ -148,9 +154,13 @@ class Monitor:
         elif accion in ("LINE_FOUND", "STOP_LINE_SEARCH") and vuelta.perdida_abierta:
             vuelta.perdida_abierta.fin = t
 
-    def alternar_nula(self) -> Vuelta | None:
-        """Corrige a mano la última vuelta: el coche no sabe si se salió de verdad."""
-        vuelta = self.ultima
+    def alternar_nula(self, numero: int | None = None) -> Vuelta | None:
+        """Anula o vuelve a validar a mano una vuelta terminada; sin número, la última.
+
+        None si no existe o sigue en curso.
+        """
+        vuelta = self.ultima if numero is None else next(
+            (v for v in self.vueltas if v.numero == numero and v.estado != EN_CURSO), None)
         if vuelta is None:
             return None
         if vuelta.estado == NULA:

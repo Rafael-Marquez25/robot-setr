@@ -12,19 +12,23 @@ import time
 import tty
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 
 import paho.mqtt.client as mqtt
 from rich.console import Console
 from rich.live import Live
+from rich.table import Table
+from rich.text import Text
 
-from interfaz import Vista, dibujar, tabla_equipos, tabla_resumen
+from interfaz import Vista, dibujar, segundos, tabla_equipos, tabla_resumen
 from protocolo import ACCIONES, interpretar, interpretar_ajuste, limpiar
-from sesion import Sesion, leer_historial
-from vueltas import Monitor, Vuelta, normalizar_ajuste, por_etiqueta
+from sesion import CARPETA, Sesion, leer_historial, leer_sesion, listar_sesiones
+from vueltas import Monitor, Vuelta, clasificar, normalizar_ajuste, por_etiqueta, resumir
 
 REFRESCO_S = 0.1
 GUARDADO_S = 1.0
 RAIZ = "/SETR/2026/"
+SERVIDOR = "193.147.79.117"
 MAX_EQUIPOS = 200  # El broker es público: cota para topics inventados
 MAX_ETIQUETA = 40
 ESTILOS = {"START_LAP": "cyan", "END_LAP": "bold green", "LINE_LOST": "red",
@@ -36,15 +40,51 @@ def argumentos() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--equipo", default=os.environ.get("SETR_EQUIPO", "01"),
                    help="ID de vuestro equipo (por defecto: SETR_EQUIPO o 01)")
-    p.add_argument("--host", default="193.147.79.117", help="servidor MQTT")
+    p.add_argument("--host", default=SERVIDOR, help="servidor MQTT")
     p.add_argument("--puerto", type=int, default=21883)
     p.add_argument("--etiqueta", default="", help='PID y velocidad de las próximas vueltas, p. ej. "0.24 0.45 185"')
     p.add_argument("--historial", action="store_true",
                    help="compara ajustes y equipos con todas las sesiones guardadas y sale")
+    cual = p.add_mutually_exclusive_group()
+    cual.add_argument("--sesion", nargs="?", const="", metavar="NOMBRE",
+                      help="sigue con esa sesión en lugar de la última; sin nombre, las lista")
+    cual.add_argument("--nueva", nargs="?", const="", metavar="NOMBRE",
+                      help="empieza una sesión nueva (por defecto, con la fecha y hora)")
     args = p.parse_args()
+    for nombre in (args.sesion, args.nueva):
+        if nombre and (nombre.startswith(".") or "/" in nombre or not nombre.isprintable()):
+            p.error("el nombre de la sesión no puede contener / ni empezar por punto")
     if not args.equipo or any(c in args.equipo for c in "/+#"):
         p.error("el ID de equipo no puede estar vacío ni contener / + #")
     return args
+
+
+def elegir_sesion(args: argparse.Namespace, carpeta: Path = CARPETA) -> tuple[str, bool]:
+    """Nombre de la sesión y si ya existe. ValueError si no se puede usar la pedida."""
+    nombres = listar_sesiones(carpeta)
+    if args.sesion:
+        if args.sesion not in nombres:
+            raise ValueError(f"No existe la sesión {args.sesion}. Con --sesion las ves todas.")
+        return args.sesion, True
+    if args.nueva:
+        if args.nueva in nombres or (carpeta / f"{args.nueva}.jsonl").exists():
+            raise ValueError(f"La sesión {args.nueva} ya existe. Ábrela con --sesion.")
+        return args.nueva, False
+    # Con otro servidor son pruebas: no deben mezclarse con las vueltas reales.
+    if args.nueva is None and nombres and args.host == SERVIDOR:
+        return nombres[-1], True
+    return datetime.now().strftime("%Y%m%d-%H%M%S"), False
+
+
+def tabla_sesiones(equipo: str, carpeta: Path = CARPETA) -> Table:
+    tabla = Table(box=None, pad_edge=False)
+    for nombre in ("Sesión", "Nuestras vueltas", "Mejor", "Equipos"):
+        tabla.add_column(nombre, justify="left" if nombre == "Sesión" else "right")
+    for nombre in listar_sesiones(carpeta):
+        equipos = leer_sesion(carpeta / f"{nombre}.csv")
+        r = resumir(equipos[equipo].vueltas if equipo in equipos else [])
+        tabla.add_row(Text(nombre), str(r.terminadas), segundos(r.mejor), str(len(equipos)))
+    return tabla
 
 
 def topic_ajuste(equipo: str) -> str:
@@ -92,14 +132,19 @@ def teclado():
 
 
 class Aplicacion:
-    def __init__(self, args: argparse.Namespace):
+    def __init__(self, args: argparse.Namespace, sesion: Sesion,
+                 equipos: dict[str, Monitor] | None = None):
         self.equipo = args.equipo
-        self.monitor = Monitor(normalizar_ajuste(args.etiqueta[:MAX_ETIQUETA]))
-        self.equipos = {args.equipo: self.monitor}
-        self.vista = Vista(f"{RAIZ}{args.equipo}/", equipo=args.equipo)
+        self.equipos = equipos or {}  # Los de la sesión que se retoma
+        self.monitor = self.equipos.setdefault(args.equipo, Monitor())
+        self.monitor.etiqueta = normalizar_ajuste(args.etiqueta[:MAX_ETIQUETA])
+        self.vista = Vista(f"{RAIZ}{args.equipo}/", equipo=args.equipo, sesion=sesion.nombre)
         self.anotando: Vuelta | None = None  # Vuelta que recibirá el ajuste escrito
+        self.anulando: int | None = None  # Vuelta propuesta mientras se pregunta cuál anular
+        # Igual en la comparativa: la mejor de cada equipo, por orden. None si no se pregunta.
+        self.mejores: dict[str, Vuelta] | None = None
         self.ultimo_ajuste = self.monitor.etiqueta
-        self.sesion = Sesion(datetime.now().strftime("%Y%m%d-%H%M%S"))
+        self.sesion = sesion
         self.salir = False
 
     def atender(self, tipo: str, t: float, dato) -> None:
@@ -171,13 +216,69 @@ class Aplicacion:
 
     def _preguntar(self, vuelta: Vuelta | None) -> None:
         """Pide PID y velocidad para `vuelta`, o para las próximas si es None."""
-        self.anotando = vuelta
+        self.anotando, self.anulando, self.mejores = vuelta, None, None
         destino = f"la vuelta {vuelta.numero}" if vuelta else "las próximas vueltas"
         repetir = f", vacío = {self.ultimo_ajuste}" if vuelta and self.ultimo_ajuste else ""
         self.vista.pregunta = f"Ajuste de {destino} (KP KD VEL{repetir})"
         self.vista.entrada = ""
 
+    def _preguntar_nula(self, aviso: str = "") -> None:
+        self.vista.pregunta = f"{aviso}Vuelta a anular o validar (vacío = {self.anulando})"
+        self.vista.entrada = ""
+
+    def _aceptar_nula(self) -> None:
+        texto = self.vista.entrada.strip()
+        numero = int(texto) if texto.isdecimal() else None if texto else self.anulando
+        vuelta = self.monitor.alternar_nula(numero) if numero is not None else None
+        if vuelta is None:
+            self._preguntar_nula(f"No hay vuelta terminada {texto}. ")
+            return
+        self.vista.entrada = None
+        self._evento(self.equipo, datetime.now().strftime("%H:%M:%S"), "yellow",
+                     f"vuelta {vuelta.numero}: {vuelta.estado}")
+
+    def _preguntar_mejor(self, aviso: str = "Anular la mejor vuelta del") -> None:
+        lider = next(iter(self.mejores), None)
+        vacio = "" if lider is None else (
+            f" (vacío = {limpiar(lider)[:12]}, {segundos(self.mejores[lider].tiempo_ms)} s)")
+        self.vista.pregunta = f"{aviso} equipo{vacio}"
+        self.vista.entrada = ""
+
+    def _buscar_equipo(self, texto: str) -> str | None:
+        """Por su ID. Vale sin los ceros iniciales si no hay duda."""
+        if texto in self.equipos:
+            return texto
+        parecidos = [e for e in self.equipos if texto and e.lstrip("0") == texto.lstrip("0")]
+        return parecidos[0] if len(parecidos) == 1 else None
+
+    def _aceptar_mejor(self) -> None:
+        """Vacío, `equipo` (anula su mejor) o `equipo vuelta` (anula o recupera esa)."""
+        texto = self.vista.entrada.strip()
+        equipo = self._buscar_equipo(texto) if texto else next(iter(self.mejores), None)
+        numero = self.mejores[equipo].numero if equipo in self.mejores else None
+        if equipo is None:
+            nombre, _, resto = texto.rpartition(" ")
+            equipo = self._buscar_equipo(nombre.strip())
+            numero = int(resto) if resto.isdecimal() else None
+        vuelta = self.equipos[equipo].alternar_nula(numero) if (
+            equipo is not None and numero is not None) else None
+        if vuelta is None:
+            self._preguntar_mejor(f"No hay vuelta para «{texto[:10]}»:")
+            return
+        self.vista.entrada = None
+        mejor = self.equipos[equipo].mejor
+        self._evento(equipo, datetime.now().strftime("%H:%M:%S"), "yellow",
+                     f"vuelta {vuelta.numero} ({segundos(vuelta.tiempo_ms)} s): {vuelta.estado}, "
+                     f"mejor {segundos(mejor.tiempo_ms if mejor else None)}. "
+                     f"Deshacer: n, {limpiar(equipo)[:12]} {vuelta.numero}")
+
     def _aceptar(self) -> None:
+        if self.mejores is not None:
+            self._aceptar_mejor()
+            return
+        if self.anulando is not None:
+            self._aceptar_nula()
+            return
         ajuste = normalizar_ajuste(self.vista.entrada)
         self.vista.entrada = None
         if self.anotando is None:
@@ -210,8 +311,24 @@ class Aplicacion:
                 else:
                     self._evento(self.equipo, datetime.now().strftime("%H:%M:%S"), "yellow",
                                  "todavía no hay vueltas que anotar")
+            elif tecla == "n" and self.vista.comparar:
+                # Se fijan al preguntar: si alguien mejora mientras se escribe, no se anula esa.
+                self.mejores = {e: self.equipos[e].mejor for e, r in clasificar(self.equipos)
+                                if r.mejor is not None}
+                if any(m.ultima for m in self.equipos.values()):
+                    self._preguntar_mejor()
+                else:
+                    self._evento(self.equipo, datetime.now().strftime("%H:%M:%S"), "yellow",
+                                 "todavía no hay vueltas que anular")
             elif tecla == "n":
-                self.monitor.alternar_nula()
+                self.mejores = None
+                # Como con `p`, la propuesta se fija al preguntar.
+                if self.monitor.ultima:
+                    self.anulando = self.monitor.ultima.numero
+                    self._preguntar_nula()
+                else:
+                    self._evento(self.equipo, datetime.now().strftime("%H:%M:%S"), "yellow",
+                                 "todavía no hay vueltas que anular")
 
     def _escribir(self, tecla: str) -> None:
         if tecla in "\r\n":
@@ -268,12 +385,26 @@ def main() -> int:
             consola.print("Equipos, por mejor vuelta", style="bold")
             consola.print(tabla_equipos(equipos, args.equipo, completa=False))
         return 0
+    if args.sesion == "":
+        consola.print(tabla_sesiones(args.equipo))
+        return 0
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("Esta herramienta necesita una terminal interactiva.", file=sys.stderr)
         return 1
 
     cola: queue.Queue = queue.Queue()
-    app = Aplicacion(args)
+    try:
+        nombre, existe = elegir_sesion(args)
+        sesion = Sesion(nombre)
+        if not sesion.bloquear():
+            raise ValueError(f"La sesión {nombre} ya está abierta en otra ventana. "
+                             "Ciérrala o usa --nueva.")
+        # Se lee ya bloqueada, para no partir de datos a medio actualizar.
+        equipos = leer_sesion(sesion.csv) if existe else None
+    except (KeyError, ValueError) as error:
+        print(f"No se puede abrir la sesión: {error}", file=sys.stderr)
+        return 1
+    app = Aplicacion(args, sesion, equipos)
     cliente = crear_cliente([f"{RAIZ}+/", topic_ajuste(args.equipo)], cola)
     cliente.connect_async(args.host, args.puerto, keepalive=15)
     try:

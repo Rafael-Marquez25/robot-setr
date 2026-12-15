@@ -7,7 +7,7 @@ from rich.console import Console
 from interfaz import Vista, dibujar, tabla_equipos
 from protocolo import interpretar
 import telemetria
-from sesion import Sesion, leer_historial
+from sesion import Sesion, leer_historial, leer_sesion
 from vueltas import (COMPLETADA, INTERRUMPIDA, NULA, Monitor, clasificar, normalizar_ajuste,
                      por_etiqueta, requisitos, resumir)
 
@@ -195,8 +195,7 @@ def test_normalizar_ajuste(texto, esperado):
 
 @pytest.fixture
 def app(tmp_path):
-    a = telemetria.Aplicacion(Namespace(equipo="01", etiqueta=""))
-    a.sesion = Sesion("prueba", tmp_path)
+    a = telemetria.Aplicacion(Namespace(equipo="01", etiqueta=""), Sesion("prueba", tmp_path))
     a.atender("conectado", 0, None)
     return a
 
@@ -293,3 +292,133 @@ def test_el_coche_anota_su_ajuste(app):
     recibir(app, 20, "01", "START_LAP")  # La siguiente no hereda el del coche
     assert app.monitor.actual.etiqueta == "a mano"
     assert set(app.equipos) == {"01"} and app.monitor.mensajes_invalidos == 0
+
+
+def test_anular_una_vuelta_concreta(app):
+    app.pulsar("n")  # Sin vueltas no pregunta
+    assert app.vista.entrada is None
+    for t, ms in ((20, 1000), (40, 9000), (60, 10_000)):
+        recibir(app, t, "01", "END_LAP", time=ms)
+    recibir(app, 70, "01", "START_LAP")
+    app.pulsar("n1\r")
+    assert [v.estado for v in app.monitor.vueltas[:3]] == [NULA, COMPLETADA, COMPLETADA]
+    assert resumir(app.monitor.vueltas).mejor == 9000
+    for mala in ("9", "4", "x", "0"):  # La 4 está en curso
+        app.pulsar(f"n{mala}\r")
+        assert app.vista.entrada == "" and mala in app.vista.pregunta
+        app.pulsar("\x1b")
+    assert [v.estado for v in app.monitor.vueltas[:3]] == [NULA, COMPLETADA, COMPLETADA]
+    app.pulsar("n1\r")  # Se puede deshacer
+    assert app.monitor.vueltas[0].estado == COMPLETADA
+    app.pulsar("n")
+    recibir(app, 80, "01", "END_LAP", time=10_000)  # Acaba otra mientras se pregunta
+    app.pulsar("\r")
+    assert [v.estado for v in app.monitor.vueltas[2:]] == [NULA, COMPLETADA]
+    app.pulsar("n\x1b")
+    app.pulsar("\x1b")
+    app.pulsar("p1 2 3\r")  # Tras cancelar, `p` sigue anotando
+    assert app.monitor.vueltas[3].etiqueta == "KP=1 KD=2 V=3"
+
+
+def test_anular_la_mejor_de_otro_equipo(app, tmp_path):
+    app.pulsar("cn")  # Sin vueltas no pregunta
+    assert app.vista.entrada is None
+    for t, equipo, ms in ((20, "6", 1954), (40, "6", 10_782), (50, "08", 5122), (60, "01", 8583)):
+        recibir(app, t, equipo, "END_LAP", time=ms)
+
+    def orden():
+        return [(e, r.mejor) for e, r in clasificar(app.equipos)]
+
+    app.pulsar("n")
+    assert "6, 1.95 s" in app.vista.pregunta
+    recibir(app, 80, "6", "END_LAP", time=1000)  # Otra mejor mientras se pregunta: no es esa
+    app.pulsar("\r")
+    assert [v.estado for v in app.equipos["6"].vueltas] == [NULA, COMPLETADA, COMPLETADA]
+    app.pulsar("n6\r")
+    app.pulsar("n8\r")  # Sin el cero inicial
+    assert orden() == [("01", 8583), ("6", 10_782), ("08", None)]
+    for mala in ("99", "08", "6 9", "6 x", "x 1"):
+        app.pulsar(f"n{mala}\r")
+        assert app.vista.entrada == "" and mala in app.vista.pregunta
+        app.pulsar("\x1b")
+    assert orden() == [("01", 8583), ("6", 10_782), ("08", None)]
+
+    app.sesion.guardar_vueltas(app.equipos)
+    assert leer_sesion(app.sesion.csv)["6"].mejor.tiempo_ms == 10_782  # Sigue anulada al reabrir
+
+    app.pulsar("n08 1\r")  # Se puede deshacer
+    assert orden()[0] == ("08", 5122)
+    app.pulsar("cn\r")  # Fuera de la comparativa, `n` sigue siendo para las nuestras
+    assert app.monitor.ultima.estado == NULA
+
+
+def test_recuperar_la_unica_vuelta_anulada(app):
+    recibir(app, 20, "08", "END_LAP", time=5122)
+    app.pulsar("cn\r")
+    assert app.equipos["08"].mejor is None
+    app.pulsar("n\r")  # No hay ninguna que proponer
+    assert app.vista.entrada == ""
+    app.pulsar("08 1\r")
+    assert app.equipos["08"].mejor.tiempo_ms == 5122
+
+
+def test_retomar_una_sesion(app, tmp_path):
+    ahora = telemetria.time.monotonic()
+    recibir(app, ahora - 30, "01", "END_LAP", time=1065)
+    recibir(app, ahora - 20, "01", "START_LAP")
+    for t, accion in ((-19, "LINE_LOST"), (-16, "LINE_FOUND"), (-15, "LINE_LOST"),
+                      (-14, "LINE_FOUND")):
+        recibir(app, ahora + t, "01", accion)
+    recibir(app, ahora - 10, "01", "OBSTACLE_DETECTED", distance=6)
+    recibir(app, ahora - 10, "01", "END_LAP", time=10_000)
+    recibir(app, ahora - 9, "02", "END_LAP", time=9000)
+    recibir(app, ahora, "01", "START_LAP")  # En curso: no se guarda
+    app.sesion.guardar_vueltas(app.equipos)
+    antes = app.sesion.csv.read_text()
+
+    sesion = Sesion("prueba", tmp_path)
+    otra = telemetria.Aplicacion(Namespace(equipo="01", etiqueta=""), sesion,
+                                 leer_sesion(sesion.csv))
+    otra.sesion.guardar_vueltas(otra.equipos)
+    assert sesion.csv.read_text() == antes  # No se pierde nada al abrir y guardar
+    assert requisitos(otra.monitor.ultima) == requisitos(app.monitor.ultima)
+    otra.atender("conectado", ahora, None)
+    otra.pulsar("n1\r")
+    recibir(otra, ahora + 5, "01", "START_LAP")
+    assert [v.numero for v in otra.monitor.vueltas] == [1, 2, 3]
+    assert otra.monitor.vueltas[0].estado == NULA
+    assert resumir(otra.monitor.vueltas).mejor == 10_000
+    assert otra.equipos["02"].ultima.tiempo_ms == 9000
+
+
+def test_lee_los_csv_sin_peor_perdida(tmp_path):
+    ruta = tmp_path / "a.csv"
+    ruta.write_text(
+        "equipo,nombre,vuelta,hora,etiqueta,estado,motivo,tiempo_ms,perdidas,segundos_sin_linea,"
+        "distancia_cm,linea_visible,pings,parcial\n"
+        "01,Robits,1,2026-12-15T14:30:22,,completada,,9341,2,3.0,9,,3,0\n")
+    v = leer_sesion(ruta)["01"].ultima
+    assert v.segundos_sin_linea(0) == 3 and len(v.perdidas) == 2
+
+
+def test_elegir_sesion(tmp_path):
+    def elegir(sesion=None, nueva=None, host=telemetria.SERVIDOR):
+        return telemetria.elegir_sesion(Namespace(sesion=sesion, nueva=nueva, host=host), tmp_path)
+
+    assert elegir()[1] is False
+    for i, nombre in enumerate(("z", "a")):
+        ruta = tmp_path / f"{nombre}.csv"
+        ruta.touch()
+        telemetria.os.utime(ruta, (i, i))
+    assert elegir() == ("a", True)  # La más reciente, no la última por nombre
+    assert elegir(sesion="z") == ("z", True)
+    assert elegir(nueva="b") == ("b", False)
+    assert elegir(nueva="")[1] is False and elegir(host="localhost")[1] is False
+    for mal in ({"sesion": "x"}, {"nueva": "a"}):
+        with pytest.raises(ValueError):
+            elegir(**mal)
+
+
+def test_una_sesion_no_se_abre_dos_veces(tmp_path):
+    primera, segunda = Sesion("a", tmp_path), Sesion("a", tmp_path)
+    assert primera.bloquear() and not segunda.bloquear()

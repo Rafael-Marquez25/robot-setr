@@ -28,6 +28,7 @@ class Vista:
     equipo: str = ""  # El nuestro
     entrada: str | None = None  # Texto que se está escribiendo
     pregunta: str = ""
+    sesion: str = ""
     comparar: bool = False  # Pantalla de todos los equipos
 
 
@@ -114,7 +115,7 @@ def tabla_resumen(grupos: dict[str, Resumen], completa: bool = True) -> Table:
     return tabla
 
 
-def _resumen(monitor: Monitor) -> Panel:
+def _resumen(monitor: Monitor, sesion: str) -> Panel:
     r = resumir(monitor.vueltas)
     ultima = next((v for v in reversed(monitor.vueltas) if v.estado == COMPLETADA), None)
     tabla = Table.grid(padding=(0, 2))
@@ -125,7 +126,7 @@ def _resumen(monitor: Monitor) -> Panel:
     tabla.add_row("Media", segundos(r.media), "Desviación", segundos(r.desviacion))
     tabla.add_row("Completadas", f"{r.completadas}/{r.terminadas} ({porcentaje})",
                   "Distancia", distancia)
-    return Panel(tabla, title="Resumen de la sesión")
+    return Panel(tabla, title=Text(f"Sesión {sesion}"))
 
 
 def _requisitos(v: Vuelta | None) -> Panel:
@@ -157,7 +158,7 @@ def _pie(monitor: Monitor, vista: Vista) -> Text:
         (" q", "bold"), " salir  ", ("c", "bold"),
         " nuestro coche  " if vista.comparar else " equipos  ",
         ("p", "bold"), " ajuste última  ", ("e", "bold"), " ajuste próximas  ",
-        ("n", "bold"), " anular última  ", (monitor.etiqueta, "cyan"),
+        ("n", "bold"), " anular mejor  " if vista.comparar else " anular vuelta  ", (monitor.etiqueta, "cyan"),
         no_wrap=True, overflow="ellipsis")
     return texto
 
@@ -231,7 +232,8 @@ def dibujar(equipos: dict[str, Monitor], vista: Vista, t: float, ancho: int,
         return raiz
     if ancho < ANCHO_DOS_COLUMNAS:
         # Terminal estrecha: lo esencial en una columna.
-        partes = [Layout(_actual(monitor, t), size=4), Layout(_resumen(monitor), size=5)]
+        partes = [Layout(_actual(monitor, t), size=4),
+                  Layout(_resumen(monitor, vista.sesion), size=5)]
         libre = cuerpo - 9
         if libre >= 14:
             partes.append(Layout(_requisitos(monitor.ultima), size=7))
@@ -245,7 +247,8 @@ def dibujar(equipos: dict[str, Monitor], vista: Vista, t: float, ancho: int,
     izquierda.split_column(Layout(_actual(monitor, t), size=4),
                            Layout(_tabla_vueltas(monitor, cuerpo - 7, ancho >= ANCHO_TABLA_COMPLETA)))
     grupos = por_etiqueta(monitor.vueltas)
-    partes = [Layout(_resumen(monitor), size=5), Layout(_requisitos(monitor.ultima), size=7)]
+    partes = [Layout(_resumen(monitor, vista.sesion), size=5),
+              Layout(_requisitos(monitor.ultima), size=7)]
     libre = cuerpo - 12
     recientes = dict(list(grupos.items())[-5:])
     # Un ajuste largo ocupa varias líneas: mejor eso que cortar la velocidad.

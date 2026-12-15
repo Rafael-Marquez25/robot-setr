@@ -14,8 +14,15 @@ Necesita Linux y Python 3.10 o posterior con `venv`.
 ```bash
 ./ejecutar.sh                                  # la primera vez instala las dependencias
 ./ejecutar.sh --etiqueta "0.24 0.45 185"       # empieza con un ajuste ya anotado
+./ejecutar.sh --sesion                         # lista las sesiones guardadas
+./ejecutar.sh --sesion 20261215-142105         # sigue con una en concreto
+./ejecutar.sh --nueva pista-b                  # empieza otra (el nombre es opcional)
 ./ejecutar.sh --historial                      # compara ajustes y equipos con todas las sesiones
 ```
+
+Sin opciones sigue con la última sesión usada: recupera sus vueltas, continúa la numeración y permite anular
+o anotar las anteriores. Una sesión solo puede estar abierta en una ventana. La vuelta que esté en curso
+al salir no se guarda.
 
 El coche envía solo su KP, KD y velocidad al empezar cada vuelta (`/SETR/2026/01/ajuste`), y la vuelta
 queda anotada sin tocar nada. Salen de `KP`, `KD` y `BASE_SPEED` en `firmware_uno/line_control.h`.
@@ -30,7 +37,8 @@ Escucha `/SETR/2026/+/` en `193.147.79.117:21883` (`--host` y `--puerto`). Nuest
 | `c` | Cambia entre nuestro coche y la comparativa de equipos |
 | `p` | Anota el PID y la velocidad de nuestra última vuelta terminada. Vacío repite el último anotado |
 | `e` | Fija el PID y la velocidad de las vueltas que empiecen después. Vacío lo quita |
-| `n` | Anula nuestra última vuelta terminada, o la vuelve a validar |
+| `n` | Anula la vuelta terminada cuyo número escribas (`5`), o la vuelve a validar. Vacío es la última |
+| `n` en la comparativa | Anula la mejor vuelta del equipo cuyo ID escribas (`6`) y pasa a contar la siguiente mejor. Vacío es el primero de la clasificación. Con el número de vuelta (`6 5`) anula esa o la recupera |
 | `q` | Sale |
 
 El ajuste se escribe con los números separados por espacios. La velocidad es el `BASE_SPEED` del UNO:
@@ -52,12 +60,13 @@ eventos.
 - **Tiempo**: el oficial, `END_LAP.time`. El cronómetro en vivo es orientativo por la latencia.
 - **Completada**: ha llegado `END_LAP`. Solo estas cuentan para mejor, media y desviación.
 - **Nula**: más de 5 s entre `LINE_LOST` y `LINE_FOUND` (o `STOP_LINE_SEARCH`), o anulada con `n`.
-  Si el coche se sale del circuito sin saberlo, hay que anularla a mano.
+  Si el coche se sale del circuito sin saberlo, hay que anularla a mano. Las de otros equipos con
+  tiempos imposibles, también: con `n` en la comparativa. Queda guardado en la sesión.
 - **Interrumpida**: empieza otra vuelta sin `END_LAP`, o pasan 15 s sin mensajes.
 - **Asterisco**: datos parciales, porque la herramienta arrancó a mitad de vuelta o perdió la
   conexión.
 - **Sin línea**: aproximado, se mide con la hora de llegada de los mensajes.
-- **Equipos**: se ordenan por su mejor vuelta desde que se abrió la herramienta. `Dif.` es respecto
+- **Equipos**: se ordenan por su mejor vuelta de la sesión. `Dif.` es respecto
   a la nuestra y `Pérd./v` son las pérdidas de línea por vuelta.
 - **Mensajes incorrectos**: se cuentan (`Incorr.`) pero no se usan. Un equipo que envíe mal el JSON
   puede salir sin tiempos aunque dé vueltas.
@@ -76,7 +85,8 @@ Con un Mosquitto local en el puerto 1883:
 .venv/bin/python -E simulador.py --equipo 02   # terminal 3, un rival
 ```
 
-Las vueltas simuladas también se guardan. Borra sus archivos de `sesiones/` para que no aparezcan en
+Con un `--host` distinto del de la asignatura se empieza siempre una sesión nueva, salvo que se indique
+`--sesion`. Las vueltas simuladas también se guardan. Borra sus archivos de `sesiones/` para que no aparezcan en
 `--historial`.
 
 ## Código
