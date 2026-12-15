@@ -20,5 +20,10 @@
 #define EVT_SEARCH_END "SE"
 #define EVT_LINE_FOUND "LF"
 #define EVT_VISIBLE_LINE "VL"
+// Ajuste con el que corre el UNO. KP y KD van multiplicados por TUNING_SCALE
+#define EVT_KP "KP"
+#define EVT_KD "KD"
+#define EVT_SPEED "BS" // Se manda el último: con él la ESP publica los tres
+#define TUNING_SCALE 1000
 
 #endif //PROTOCOL_H

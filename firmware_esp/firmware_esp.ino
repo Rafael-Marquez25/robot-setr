@@ -16,6 +16,8 @@
 constexpr char MQTT_SERVER[] = "193.147.79.117";
 constexpr uint16_t MQTT_PORT = 21883;
 constexpr char MQTT_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/";
+// Fuera del topic oficial: el ajuste no es un mensaje de la wiki.
+constexpr char MQTT_TUNING_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/ajuste";
 constexpr uint32_t WIFI_RETRY_MS = 10000;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 constexpr uint32_t MQTT_KEEPALIVE_MS = 60000;
@@ -82,21 +84,11 @@ static bool mqtt_ready() {
     return WiFi.status() == WL_CONNECTED && mqtt.connected();
 }
 
-static bool publish_event(const char *action, const char *field = nullptr,
-                          uint32_t value = 0, uint8_t qos = MQTT_QOS_1) {
+static bool publish_message(const char *topic, const JsonDocument &message,
+                            const char *action, uint8_t qos) {
     if (!mqtt_ready()) {
         Serial.printf("Evento descartado sin conexión MQTT: %s\n", action);
         return false;
-    }
-
-    JsonDocument message;
-    message["team_name"] = MQTT_TEAM_NAME;
-    message["id"] = MQTT_TEAM_ID;
-    message["action"] = action;
-    if (field != nullptr && strcmp(field, "value") == 0) {
-        message["value"] = value / 10.0;
-    } else if (field != nullptr) {
-        message[field] = value;
     }
 
     char payload[256];
@@ -106,7 +98,7 @@ static bool publish_event(const char *action, const char *field = nullptr,
         return false;
     }
 
-    if (mqtt.publish(MQTT_TOPIC, payload, qos)) {
+    if (mqtt.publish(topic, payload, qos)) {
         last_mqtt_activity_ms = millis();
         Serial.println(payload);
         return true;
@@ -115,6 +107,28 @@ static bool publish_event(const char *action, const char *field = nullptr,
     client.stop();
     Serial.printf("Error al publicar %s por MQTT\n", action);
     return false;
+}
+
+static bool publish_event(const char *action, const char *field = nullptr,
+                          uint32_t value = 0, uint8_t qos = MQTT_QOS_1) {
+    JsonDocument message;
+    message["team_name"] = MQTT_TEAM_NAME;
+    message["id"] = MQTT_TEAM_ID;
+    message["action"] = action;
+    if (field != nullptr && strcmp(field, "value") == 0) {
+        message["value"] = value / 10.0;
+    } else if (field != nullptr) {
+        message[field] = value;
+    }
+    return publish_message(MQTT_TOPIC, message, action, qos);
+}
+
+static void publish_tuning(uint32_t kp, uint32_t kd, uint32_t speed) {
+    JsonDocument message;
+    message["kp"] = kp / static_cast<double>(TUNING_SCALE);
+    message["kd"] = kd / static_cast<double>(TUNING_SCALE);
+    message["speed"] = speed;
+    publish_message(MQTT_TUNING_TOPIC, message, "ajuste", MQTT_QOS_1);
 }
 
 static void publish_pending_ping() {
@@ -171,6 +185,11 @@ static bool parse_value(const char *text, uint32_t &value) {
 }
 
 static bool handle_frame(char *frame) {
+    static uint32_t kp;
+    static uint32_t kd;
+    static bool has_kp = false;
+    static bool has_kd = false;
+
     char *separator = strchr(frame, VALUE_SEPARATOR);
     if (separator != nullptr) {
         *separator = '\0';
@@ -183,6 +202,15 @@ static bool handle_frame(char *frame) {
             publish_event("OBSTACLE_DETECTED", "distance", value);
         } else if (strcmp(frame, EVT_VISIBLE_LINE) == 0 && value <= 1000) {
             publish_event("VISIBLE_LINE", "value", value);
+        } else if (strcmp(frame, EVT_KP) == 0) {
+            kp = value;
+            has_kp = true;
+        } else if (strcmp(frame, EVT_KD) == 0) {
+            kd = value;
+            has_kd = true;
+        } else if (strcmp(frame, EVT_SPEED) == 0 && has_kp && has_kd) {
+            publish_tuning(kp, kd, value);
+            has_kp = has_kd = false;
         } else {
             return false;
         }

@@ -44,6 +44,9 @@ static void serial_task(void *params) {
       // Si mandamos GO, la carrera EMPIEZA
       if(strcmp(frame, CMD_GO) == 0 && !race_started) {
         send_event(EVT_ACK);
+        send_event_value(EVT_KP, (int)(KP * TUNING_SCALE + 0.5));
+        send_event_value(EVT_KD, (int)(KD * TUNING_SCALE + 0.5));
+        send_event_value(EVT_SPEED, BASE_SPEED);
         race_started = true;
       }
     }
