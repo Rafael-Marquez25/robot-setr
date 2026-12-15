@@ -25,7 +25,7 @@
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;
 static const float ULTRASOUND_MIN_CM = 2.0f;
-static const float OBSTACLE_STOP_CM = 11.0f;
+static const float OBSTACLE_STOP_CM = 14.0f;
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
