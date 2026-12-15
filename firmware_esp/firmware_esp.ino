@@ -32,6 +32,8 @@ static uint32_t last_mqtt_activity_ms;
 static bool lap_start_attempted = false;
 static bool lap_active = false;
 static uint32_t lap_started_at_ms;
+static bool end_lap_pending = false;
+static uint32_t end_lap_ms;
 static volatile bool lap_ping_pending = false;
 
 static void on_lap_ping_timer() {
@@ -146,6 +148,15 @@ static void publish_pending_ping() {
     }
 }
 
+// Se reintenta hasta recibir el PUBACK: sin END_LAP la vuelta no es válida.
+// Si solo se pierde la confirmación, puede llegar duplicado.
+static void publish_pending_end_lap() {
+    if (end_lap_pending && mqtt_ready() &&
+        publish_event("END_LAP", "time", end_lap_ms)) {
+        end_lap_pending = false;
+    }
+}
+
 static void try_start_lap() {
     if (lap_start_attempted || !mqtt_ready()) {
         return;
@@ -220,10 +231,11 @@ static bool handle_frame(char *frame) {
         publish_event("LINE_LOST");
     } else if (strcmp(frame, EVT_END_LAP) == 0) {
         if (lap_active) {
-            const uint32_t elapsed_ms = millis() - lap_started_at_ms;
+            // El tiempo se fija aquí: los reintentos no lo alargan.
+            end_lap_ms = millis() - lap_started_at_ms;
             lap_active = false;
             stop_lap_ping_timer();
-            publish_event("END_LAP", "time", elapsed_ms);
+            end_lap_pending = true;
         } else {
             Serial.println("EL ignorado: no hay una vuelta activa");
         }
@@ -266,5 +278,6 @@ void loop() {
     }
     publish_pending_ping();
     maintain_connection();
+    publish_pending_end_lap();
     try_start_lap();
 }

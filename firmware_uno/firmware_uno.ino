@@ -106,6 +106,7 @@ static void line_task(void *params) {
         } else {
           stop_motors();
           race_finished = true;
+          send_event(EVT_END_LAP); // Cerramos la vuelta aunque no haya LINE_FOUND
         }
       }
     }
