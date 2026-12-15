@@ -8,9 +8,9 @@
 #include "line_control.h"
 #include "led.h"
 
-#define SERIAL_TASK_PERIOD_MS 60
+#define SERIAL_TASK_PERIOD_MS 30
 #define SERIAL_TASK_PRIORITY 1
-#define SERIAL_TASK_STACK 128
+#define SERIAL_TASK_STACK 160
 
 #define LINE_TASK_PERIOD_MS 30
 #define LINE_TASK_PRIORITY 3
@@ -27,7 +27,7 @@ static const float OBSTACLE_STOP_CM = 10.0f;
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
-volatile bool race_started = true;
+volatile bool race_started = false; // Lo activa el GO del ESP32
 volatile bool race_finished = false;
 
 // TAREA COMUNICACION SERIAL
@@ -44,6 +44,7 @@ static void serial_task(void *params) {
         race_started = true;
       }
     }
+    serial_link_write_pending();
     xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(SERIAL_TASK_PERIOD_MS));
   }
 

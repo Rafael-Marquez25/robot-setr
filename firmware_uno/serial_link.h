@@ -4,14 +4,18 @@
 #include <Arduino.h>
 #include "protocol.h"
 
-// Abrimos puerto serial con BAUD
+// Abrimos puerto serial con BAUD y creamos la cola de eventos
 void serial_link_init();
 
-// Enviamos {LL}
-void send_event(const char *code);
+// Dejan el evento en la cola sin bloquear. false si no cabe
+// {LL}
+bool send_event(const char *code);
 
-// Enviamos {OB:7}
-void send_event_value(const char *code, int value);
+// {OB:7}
+bool send_event_value(const char *code, int value);
+
+// Escribe los eventos de la cola. SOLO se llama desde serial_task
+void serial_link_write_pending();
 
 // Leemos lo que llega cada loop sin bloquearnos, true cuando tenemos mensaje completo
 // Tiene qe tener sitio para MAX_LEN_FRAME +1
