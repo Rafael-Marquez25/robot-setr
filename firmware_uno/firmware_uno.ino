@@ -27,7 +27,7 @@ static const float OBSTACLE_STOP_CM = 10.0f;
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
-volatile bool race_started = false;
+volatile bool race_started = true;
 volatile bool race_finished = false;
 
 // TAREA COMUNICACION SERIAL

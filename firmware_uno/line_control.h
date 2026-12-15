@@ -3,10 +3,10 @@
 
 #include <Arduino.h>
 
-#define BASE_SPEED 255 //Velocidad PWM de los dos lados ucando va centrado
+#define BASE_SPEED 130 //Velocidad PWM de los dos lados ucando va centrado
 
-#define KP 0.1
-#define KD 0      //0.044?
+#define KP 0.12
+#define KD 0.0    // Subir solo cuando KP esté ajustado
 
 // Ajustamos la velociadd cada lado con el error.
 void follow_line(int error);
