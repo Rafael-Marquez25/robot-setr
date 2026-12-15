@@ -20,13 +20,14 @@
 #define OBSTACLE_TASK_PRIORITY 2
 #define OBSTACLE_TASK_STACK 160
 
-#define SEARCH_SPEED 80
+#define SEARCH_SIDE_SPEED 200
+#define SEARCH_INSIDE_SPEED 70
 #define SEARCH_TIMEOUT_MS 2000
 
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;
 static const float ULTRASOUND_MIN_CM = 2.0f;
-static const float OBSTACLE_STOP_CM = 10.0f;
+static const float OBSTACLE_STOP_CM = 11.0f;
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
@@ -96,11 +97,11 @@ static void line_task(void *params) {
         }
         if (xTaskGetTickCount() - search_start < pdMS_TO_TICKS(SEARCH_TIMEOUT_MS)) {
           if (last_error > 0) {
-            set_left_motor(SEARCH_SPEED);
-            set_right_motor(-SEARCH_SPEED);
+            set_left_motor(SEARCH_SIDE_SPEED);
+            set_right_motor(SEARCH_INSIDE_SPEED);
           } else {
-            set_left_motor(-SEARCH_SPEED);
-            set_right_motor(SEARCH_SPEED);
+            set_left_motor(SEARCH_INSIDE_SPEED);
+            set_right_motor(SEARCH_SIDE_SPEED);
           }
         } else {
           stop_motors();
