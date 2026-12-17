@@ -3,11 +3,12 @@
 
 #include <Arduino.h>
 
-// Ajuste de nuestras mejores vueltas: 9,09 y 9,11 s (15 dic)
-#define BASE_SPEED 160 //Velocidad PWM de los dos lados ucando va centrado
+// Ajuste de carrera (17 dic): 3/3 vueltas limpias, 8,91 / 8,79 / 8,81 s. Mejor de la sesión: 8,69 s (KD 0.20, menos fiable)
+// Ajustado desde cero: KD quita el zigzag al salir de las curvas; subir KP o KD más da vueltas completas
+#define BASE_SPEED 180 //Velocidad PWM de los dos lados ucando va centrado
 
-#define KP 0.129
-#define KD 0.09  // Subir solo cuando KP esté ajustado
+#define KP 0.10
+#define KD 0.19  // Subir solo cuando KP esté ajustado
 
 // Ajustamos la velociadd cada lado con el error.
 void follow_line(int error);
