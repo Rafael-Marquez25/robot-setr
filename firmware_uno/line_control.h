@@ -8,14 +8,22 @@
 #define KP 0.133
 #define KD 0.1  // Subir solo cuando KP esté ajustado
 
-// MODO CURVA: más lento y con más giro
-#define CURVE_SPEED 150
-#define CURVE_KP 0.14
-#define CURVE_KD 0.1
+// MODO CURVA SUAVE: corrige menos y amortigua más, para no zigzaguear
+#define SOFT_SPEED 160
+#define SOFT_KP 0.115
+#define SOFT_KD 0.12
 
-// Cambio de modo. Entre los dos umbrales se mantiene el modo que hubiera
-#define CURVE_ENTER_ERROR 300    // Por encima, pasa a curva al instante
-#define STRAIGHT_ENTER_ERROR 150 // Por debajo durante STRAIGHT_CONFIRM_MS, pasa a recta
+// MODO CURVA CERRADA: más lento y con más giro
+#define TIGHT_SPEED 150
+#define TIGHT_KP 0.14
+#define TIGHT_KD 0.1
+
+// Cambio de modo. Se entra en curva al instante y se sale al confirmar durante un tiempo
+#define SOFT_ENTER_ERROR 300     // Por encima, de recta a suave
+#define TIGHT_ENTER_ERROR 600    // Por encima, a cerrada: la línea está casi en el extremo
+#define TIGHT_EXIT_ERROR 400     // Por debajo durante TIGHT_EXIT_MS, de cerrada a suave
+#define TIGHT_EXIT_MS 50
+#define STRAIGHT_ENTER_ERROR 150 // Por debajo durante STRAIGHT_CONFIRM_MS, de suave a recta
 #define STRAIGHT_CONFIRM_MS 100
 
 // Ajustamos la velociadd cada lado con el error.
