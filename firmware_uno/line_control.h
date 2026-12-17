@@ -3,7 +3,9 @@
 
 #include <Arduino.h>
 
-// MODO RECTA: ajuste de nuestra mejor vuelta (8,88 s). Es el que se envía a la telemetría
+// Los valores de los tres modos y del cambio de modo se envían a la telemetría (send_tuning)
+
+// MODO RECTA: ajuste de nuestra mejor vuelta (8,88 s)
 #define BASE_SPEED 170 //Velocidad PWM de los dos lados ucando va centrado
 #define KP 0.133
 #define KD 0.1  // Subir solo cuando KP esté ajustado

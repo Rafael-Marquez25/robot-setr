@@ -9,13 +9,14 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from protocolo import limpiar
+from protocolo import leer_controladores, limpiar
 from vueltas import (COMPLETADA, EN_CURSO, INTERRUMPIDA, LIMITE_VUELTA_MS, NULA, Monitor,
                      Resumen, Vuelta, clasificar, por_etiqueta, requisitos, resumir)
 
 ANCHO_DOS_COLUMNAS = 100
 ANCHO_TABLA_COMPLETA = 120  # Con dos columnas y menos ancho se ocultan datos secundarios
 ANCHO_COLUMNAS_AJUSTE = 23  # Lo que ocupan Mejor, Media y Compl. en "Por ajuste"
+ALTO_CONTROLADORES = 6
 COLOR_ESTADO = {COMPLETADA: "green", NULA: "red", INTERRUMPIDA: "yellow", EN_CURSO: "cyan"}
 
 
@@ -74,13 +75,42 @@ def _actual(monitor: Monitor, t: float) -> Panel:
     return Panel(texto, title="Vuelta actual", border_style="cyan")
 
 
-def _tabla_vueltas(monitor: Monitor, filas: int, completa: bool = True) -> Panel:
+def _vuelta_con_controladores(monitor: Monitor) -> Vuelta | None:
+    """La más reciente con el ajuste de los tres controladores."""
+    return next((v for v in reversed(monitor.vueltas) if leer_controladores(v.etiqueta)), None)
+
+
+def _controladores(v: Vuelta) -> Panel:
+    listas = leer_controladores(v.etiqueta)
+    suave, cerrada, salida, salida_ms, recta, recta_ms = listas["cambio"]
+    entradas = {"recta": f"<{recta}/{recta_ms}ms", "suave": f">{suave} <{salida}/{salida_ms}ms",
+                "cerrada": f">{cerrada}"}
+    tabla = Table(expand=True, box=None, pad_edge=False, padding=(0, 1, 0, 0))
+    tabla.add_column("Modo", no_wrap=True)
+    for nombre in ("KP", "KD", "V"):
+        tabla.add_column(nombre, justify="right", no_wrap=True)
+    tabla.add_column("Entra", no_wrap=True)
+    for modo, nombre in (("recta", "Recta"), ("suave", "Suave"), ("cerrada", "Cerr.")):
+        tabla.add_row(nombre, *(Text(valor) for valor in listas[modo]), Text(entradas[modo]))
+    return Panel(tabla, title=f"Controladores, vuelta {v.numero}")
+
+
+def abreviar_ajuste(etiqueta: str, referencia: str) -> str:
+    """Frente al ajuste del panel de controladores, deja solo lo que cambia."""
+    if not (leer_controladores(etiqueta) and leer_controladores(referencia)):
+        return etiqueta
+    distintas = [a for a, b in zip(etiqueta.split(" "), referencia.split(" ")) if a != b]
+    return " ".join(distintas) or "actual"
+
+
+def _tabla_vueltas(monitor: Monitor, filas: int, completa: bool = True,
+                   referencia: str = "") -> Panel:
     tabla = Table(expand=True, box=None, pad_edge=False)
     for nombre, opciones in (
         ("#", {"justify": "right"}), ("Tiempo", {"justify": "right"}),
         ("Dif.", {"justify": "right"}), ("Pérd.", {"justify": "right"}),
         ("Sin línea", {"justify": "right"}), ("Dist.", {"justify": "right"}),
-        ("Estado", {}), ("Ajuste", {"ratio": 1, "no_wrap": False}),
+        ("Estado", {}), ("Ajuste", {"ratio": 1, "no_wrap": False, "overflow": "fold"}),
     ):
         if completa or nombre not in ("Sin línea", "Dist."):
             tabla.add_column(nombre, **{"no_wrap": True, **opciones})
@@ -98,13 +128,14 @@ def _tabla_vueltas(monitor: Monitor, filas: int, completa: bool = True) -> Panel
         tabla.add_row(
             str(v.numero), Text(segundos(v.tiempo_ms), "bold green" if es_mejor else ""),
             diferencia, str(len(v.perdidas)), *secundarios,
-            Text(v.estado + ("*" if v.parcial else ""), color), Text(v.etiqueta))
+            Text(v.estado + ("*" if v.parcial else ""), color),
+            Text(abreviar_ajuste(v.etiqueta, referencia)))
     return Panel(tabla, title="Vueltas (s, cm)")
 
 
 def tabla_resumen(grupos: dict[str, Resumen], completa: bool = True) -> Table:
     tabla = Table(expand=True, box=None, pad_edge=False)
-    tabla.add_column("Ajuste", ratio=1)
+    tabla.add_column("Ajuste", ratio=1, overflow="fold")
     columnas = ("Mejor", "Media", "Compl.") + (("Desv.", "Pérd.") if completa else ())
     for nombre in columnas:
         tabla.add_column(nombre, justify="right", no_wrap=True)
@@ -222,6 +253,7 @@ def dibujar(equipos: dict[str, Monitor], vista: Vista, t: float, ancho: int,
     raiz.split_column(Layout(_cabecera(equipos, vista, t), size=1), Layout(name="cuerpo"),
                       Layout(_pie(monitor, vista), size=1))
     cuerpo = alto - 2
+    con_controladores = _vuelta_con_controladores(monitor)
     if vista.comparar:
         alto_eventos = max(3, cuerpo // 3)
         tabla = tabla_equipos(equipos, vista.equipo, max(1, cuerpo - alto_eventos - 3),
@@ -235,22 +267,33 @@ def dibujar(equipos: dict[str, Monitor], vista: Vista, t: float, ancho: int,
         partes = [Layout(_actual(monitor, t), size=4),
                   Layout(_resumen(monitor, vista.sesion), size=5)]
         libre = cuerpo - 9
+        referencia = ""  # Sin el panel, los ajustes se escriben enteros
+        if con_controladores and libre >= ALTO_CONTROLADORES + 6:
+            referencia = con_controladores.etiqueta
+            partes.append(Layout(_controladores(con_controladores), size=ALTO_CONTROLADORES))
+            libre -= ALTO_CONTROLADORES
         if libre >= 14:
             partes.append(Layout(_requisitos(monitor.ultima), size=7))
             libre -= 7
-        partes.append(Layout(_tabla_vueltas(monitor, libre - 3)))
+        partes.append(Layout(_tabla_vueltas(monitor, libre - 3, referencia=referencia)))
         raiz["cuerpo"].split_column(*partes)
         return raiz
 
     izquierda, derecha = Layout(ratio=3), Layout(ratio=2)
     raiz["cuerpo"].split_row(izquierda, derecha)
-    izquierda.split_column(Layout(_actual(monitor, t), size=4),
-                           Layout(_tabla_vueltas(monitor, cuerpo - 7, ancho >= ANCHO_TABLA_COMPLETA)))
-    grupos = por_etiqueta(monitor.vueltas)
     partes = [Layout(_resumen(monitor, vista.sesion), size=5),
               Layout(_requisitos(monitor.ultima), size=7)]
     libre = cuerpo - 12
-    recientes = dict(list(grupos.items())[-5:])
+    referencia = ""
+    if con_controladores and libre >= ALTO_CONTROLADORES + 3:
+        referencia = con_controladores.etiqueta
+        partes.append(Layout(_controladores(con_controladores), size=ALTO_CONTROLADORES))
+        libre -= ALTO_CONTROLADORES
+    izquierda.split_column(
+        Layout(_actual(monitor, t), size=4),
+        Layout(_tabla_vueltas(monitor, cuerpo - 7, ancho >= ANCHO_TABLA_COMPLETA, referencia)))
+    grupos = por_etiqueta(monitor.vueltas)
+    recientes = {abreviar_ajuste(ajuste, referencia): r for ajuste, r in list(grupos.items())[-5:]}
     # Un ajuste largo ocupa varias líneas: mejor eso que cortar la velocidad.
     hueco = ancho * 2 // 5 - 4 - ANCHO_COLUMNAS_AJUSTE
     lineas = sum(len(wrap(a or "sin anotar", hueco)) for a in ["Ajuste", *recientes])
