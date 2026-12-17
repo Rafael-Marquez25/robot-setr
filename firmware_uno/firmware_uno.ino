@@ -94,8 +94,8 @@ static void line_task(void *params) {
           line_lost = true;
         }
         if (xTaskGetTickCount() - search_start < pdMS_TO_TICKS(SEARCH_TIMEOUT_MS)) {
-          // Giramos como si la línea estuviera en el extremo donde la vimos por última vez
-          follow_line(last_error > 0 ? IR_SCALE : -IR_SCALE);
+          // Giramos hacia el lado donde la vimos por última vez
+          search_line(last_error > 0);
         } else {
           stop_motors();
           race_finished = true;
