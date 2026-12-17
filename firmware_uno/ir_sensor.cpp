@@ -31,5 +31,17 @@ bool compute_line_error(const struct ir_values *values, int *error) {
   // El error va de -1000 (FULL IZQUIERDA), hasta +1000(FULL DERECHA)
   // Pasando por -300 (un poco izq), 0 CENTRADO, +300 (un poco der)
   *error = weighted / sum;
+
+  // Si el centro ya no la ve y solo la ve un extremo, la fórmula se queda en +-1000 aunque la línea
+  // se siga escapando. Sumamos lo que le falta al extremo para verla entera: cuanto menos la ve, más
+  // error (hasta unos +-1700, con el extremo en el umbral). Se pondera con lo poco que aún ve el centro
+  // para que no haya salto al pasar el centro por el umbral.
+  bool left_sees = sees_line(values->left);
+  bool right_sees = sees_line(values->right);
+  if (!sees_line(values->middle) && left_sees != right_sees) {
+    int outer = right_sees ? values->right : values->left;
+    long extra = (long)(IR_SCALE - outer) * (LINE_TRESHOLD - values->middle) / LINE_TRESHOLD;
+    *error += right_sees ? extra : -extra;
+  }
   return true;
 }
