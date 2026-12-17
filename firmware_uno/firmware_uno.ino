@@ -10,7 +10,7 @@
 
 #define SERIAL_TASK_PERIOD_MS 30
 #define SERIAL_TASK_PRIORITY 1
-#define SERIAL_TASK_STACK 160
+#define SERIAL_TASK_STACK 192
 
 #define LINE_TASK_PERIOD_MS 30
 #define LINE_TASK_PRIORITY 3
@@ -32,6 +32,31 @@ static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 volatile bool race_started = false; // Lo activa el GO del ESP32
 volatile bool race_finished = false;
 
+// Vacía la cola tras cada valor: todos juntos no caben. SOLO desde serial_task
+static void send_tuning_value(const char *code, int value) {
+  send_event_value(code, value);
+  serial_link_write_pending();
+}
+
+// Ajuste de los tres controladores y del cambio de modo
+static void send_tuning() {
+  send_tuning_value(EVT_KP, (int)(KP * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_KD, (int)(KD * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_SPEED, BASE_SPEED);
+  send_tuning_value(EVT_SOFT_KP, (int)(SOFT_KP * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_SOFT_KD, (int)(SOFT_KD * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_SOFT_SPEED, SOFT_SPEED);
+  send_tuning_value(EVT_TIGHT_KP, (int)(TIGHT_KP * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_TIGHT_KD, (int)(TIGHT_KD * TUNING_SCALE + 0.5));
+  send_tuning_value(EVT_TIGHT_SPEED, TIGHT_SPEED);
+  send_tuning_value(EVT_SOFT_ENTER, SOFT_ENTER_ERROR);
+  send_tuning_value(EVT_TIGHT_ENTER, TIGHT_ENTER_ERROR);
+  send_tuning_value(EVT_TIGHT_EXIT, TIGHT_EXIT_ERROR);
+  send_tuning_value(EVT_TIGHT_EXIT_MS, TIGHT_EXIT_MS);
+  send_tuning_value(EVT_STRAIGHT_ENTER, STRAIGHT_ENTER_ERROR);
+  send_tuning_value(EVT_STRAIGHT_CONFIRM, STRAIGHT_CONFIRM_MS);
+}
+
 // TAREA COMUNICACION SERIAL
 static void serial_task(void *params) {
   //Apuntamos cuando ha entrado
@@ -43,10 +68,8 @@ static void serial_task(void *params) {
       // Si mandamos GO, la carrera EMPIEZA
       if(strcmp(frame, CMD_GO) == 0 && !race_started) {
         send_event(EVT_ACK);
-        send_event_value(EVT_KP, (int)(KP * TUNING_SCALE + 0.5));
-        send_event_value(EVT_KD, (int)(KD * TUNING_SCALE + 0.5));
-        send_event_value(EVT_SPEED, BASE_SPEED);
-        race_started = true;
+        race_started = true; // Antes del ajuste: enviarlo tarda y no debe retrasar la salida
+        send_tuning();
       }
     }
     serial_link_write_pending();

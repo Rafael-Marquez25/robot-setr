@@ -10,6 +10,8 @@ import time
 import paho.mqtt.client as mqtt
 
 SERVIDOR_REAL = "193.147.79.117"
+AJUSTE = {"recta": [0.133, 0.1, 170], "suave": [0.115, 0.12, 160], "cerrada": [0.14, 0.1, 150],
+          "cambio": [300, 600, 400, 50, 150, 100]}
 
 
 def main() -> int:
@@ -54,7 +56,7 @@ def main() -> int:
                         (duracion, "END_LAP", {"time": int(duracion * 1000)})]
         publicar("START_LAP")
         cliente.publish(f"/SETR/2026/{args.equipo}/ajuste",
-                        json.dumps({"kp": 0.24, "kd": 0.45, "speed": 185}), qos=1)
+                        json.dumps(AJUSTE), qos=1)
         inicio = time.monotonic()
         for instante, accion, campos in sorted(eventos, key=lambda e: e[0]):
             time.sleep(max(0, inicio + instante - time.monotonic()))

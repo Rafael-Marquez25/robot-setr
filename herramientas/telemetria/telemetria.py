@@ -21,7 +21,7 @@ from rich.table import Table
 from rich.text import Text
 
 from interfaz import Vista, dibujar, segundos, tabla_equipos, tabla_resumen
-from protocolo import ACCIONES, interpretar, interpretar_ajuste, limpiar
+from protocolo import ACCIONES, interpretar, interpretar_ajuste, leer_controladores, limpiar
 from sesion import CARPETA, Sesion, leer_historial, leer_sesion, listar_sesiones
 from vueltas import Monitor, Vuelta, clasificar, normalizar_ajuste, por_etiqueta, resumir
 
@@ -218,7 +218,9 @@ class Aplicacion:
         """Pide PID y velocidad para `vuelta`, o para las próximas si es None."""
         self.anotando, self.anulando, self.mejores = vuelta, None, None
         destino = f"la vuelta {vuelta.numero}" if vuelta else "las próximas vueltas"
-        repetir = f", vacío = {self.ultimo_ajuste}" if vuelta and self.ultimo_ajuste else ""
+        # El de tres controladores no cabe en el pie: taparía lo que se escribe.
+        ultimo = "el último" if leer_controladores(self.ultimo_ajuste) else self.ultimo_ajuste
+        repetir = f", vacío = {ultimo}" if vuelta and ultimo else ""
         self.vista.pregunta = f"Ajuste de {destino} (KP KD VEL{repetir})"
         self.vista.entrada = ""
 

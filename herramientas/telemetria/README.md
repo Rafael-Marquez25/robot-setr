@@ -24,8 +24,9 @@ Sin opciones sigue con la última sesión usada: recupera sus vueltas, continúa
 o anotar las anteriores. Una sesión solo puede estar abierta en una ventana. La vuelta que esté en curso
 al salir no se guarda.
 
-El coche envía solo su KP, KD y velocidad al empezar cada vuelta (`/SETR/2026/01/ajuste`), y la vuelta
-queda anotada sin tocar nada. Salen de `KP`, `KD` y `BASE_SPEED` en `firmware_uno/line_control.h`.
+El coche envía solo el ajuste de sus tres controladores al empezar cada vuelta
+(`/SETR/2026/01/ajuste`), y la vuelta queda anotada sin tocar nada. Salen de
+`firmware_uno/line_control.h`. El UNO y la ESP deben llevar la misma versión del firmware.
 Mandan sobre lo fijado con `e` o `--etiqueta`; `p` permite corregirlo después. Un texto libre, como
 `ruedas limpias`, hay que anotarlo con `p` al terminar.
 
@@ -51,6 +52,22 @@ El ajuste se escribe con los números separados por espacios. La velocidad es el
 | `v=185 kp=0.24` | `KP=0.24 V=185` |
 
 Cualquier otro texto se guarda tal cual. Las vueltas con el mismo ajuste se agrupan.
+
+El ajuste que envía el coche se guarda como
+`R=0.133/0.1/170 S=0.115/0.12/160 C=0.14/0.1/150 M=300/600/400/50/150/100`:
+
+| Parte | Valores de `line_control.h` |
+|---|---|
+| `R` | Recta: `KP`, `KD` y `BASE_SPEED` |
+| `S` | Curva suave: `SOFT_KP`, `SOFT_KD` y `SOFT_SPEED` |
+| `C` | Curva cerrada: `TIGHT_KP`, `TIGHT_KD` y `TIGHT_SPEED` |
+| `M` | Cambio de modo: `SOFT_ENTER_ERROR`, `TIGHT_ENTER_ERROR`, `TIGHT_EXIT_ERROR`, `TIGHT_EXIT_MS`, `STRAIGHT_ENTER_ERROR` y `STRAIGHT_CONFIRM_MS` |
+
+El panel **Controladores** muestra los de la última vuelta que los tenga. `Entra` es el error con el que
+se pasa a ese modo: `<150/100ms` es por debajo de 150 durante 100 ms, y en la suave `>300` es viniendo
+de recta y `<400/50ms` viniendo de cerrada. En las tablas, `actual` es ese mismo ajuste y en los demás
+solo aparece lo que cambia. Si el panel no cabe, se escriben enteros. `--historial` también los escribe
+enteros. Se siguen aceptando el firmware y las sesiones con un solo KP, KD y velocidad.
 
 A partir de 100 columnas muestra también los requisitos de la wiki, la comparativa por ajuste y los
 eventos.

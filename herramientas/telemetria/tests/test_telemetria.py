@@ -4,7 +4,7 @@ from argparse import Namespace
 import pytest
 from rich.console import Console
 
-from interfaz import Vista, dibujar, tabla_equipos
+from interfaz import Vista, abreviar_ajuste, dibujar, tabla_equipos
 from protocolo import interpretar
 import telemetria
 from sesion import Sesion, leer_historial, leer_sesion
@@ -422,3 +422,49 @@ def test_elegir_sesion(tmp_path):
 def test_una_sesion_no_se_abre_dos_veces(tmp_path):
     primera, segunda = Sesion("a", tmp_path), Sesion("a", tmp_path)
     assert primera.bloquear() and not segunda.bloquear()
+
+
+AJUSTE = {"recta": [0.133, 0.1, 170], "suave": [0.115, 0.12, 160], "cerrada": [0.14, 0.1, 150],
+          "cambio": [300, 600, 400, 50, 150, 100]}
+ETIQUETA = "R=0.133/0.1/170 S=0.115/0.12/160 C=0.14/0.1/150 M=300/600/400/50/150/100"
+
+
+def test_ajuste_de_los_tres_controladores(app):
+    recibir(app, 1, "01", "START_LAP")
+    for cambio in ({"suave": None}, {"cerrada": [1, 2]}, {"recta": ["1", 2, 3]},
+                   {"cambio": [1, 2, 3]}):
+        ajuste(app, 2, json.dumps(AJUSTE | cambio).encode())
+        assert app.monitor.actual.etiqueta == ""
+    ajuste(app, 2, json.dumps(AJUSTE).encode())
+    recibir(app, 11, "01", "END_LAP", time=10_000)
+    assert app.monitor.ultima.etiqueta == ETIQUETA == normalizar_ajuste(ETIQUETA)
+    app.sesion.guardar_vueltas(app.equipos)
+    assert leer_sesion(app.sesion.csv)["01"].ultima.etiqueta == ETIQUETA
+    app.pulsar("p")
+    assert len(app.vista.pregunta) < 70  # Lo que se escribe debe verse
+    app.pulsar("\r")
+    assert app.monitor.ultima.etiqueta == ETIQUETA
+
+
+def test_abreviar_ajuste():
+    otro = ETIQUETA.replace("/160", "/165")
+    assert abreviar_ajuste(ETIQUETA, ETIQUETA) == "actual"
+    assert abreviar_ajuste(otro, ETIQUETA) == "S=0.115/0.12/165"
+    assert abreviar_ajuste(otro, "") == otro
+    assert abreviar_ajuste("KP=1 KD=2 V=3", ETIQUETA) == "KP=1 KD=2 V=3"
+
+
+@pytest.mark.parametrize("ancho,alto", [(80, 24), (100, 24), (100, 40), (120, 40), (160, 40)])
+def test_se_ven_los_tres_controladores(app, ancho, alto):
+    for n, velocidad in enumerate((165, 160), 1):
+        recibir(app, 20 * n, "01", "START_LAP")
+        ajuste(app, 20 * n, json.dumps(AJUSTE | {"suave": [0.115, 0.125, velocidad]}).encode())
+        recibir(app, 20 * n + 10, "01", "END_LAP", time=10_000)
+    consola = Console(width=ancho, height=alto, record=True, file=open("/dev/null", "w"))
+    consola.print(dibujar(app.equipos, app.vista, 50, ancho, alto))
+    texto = consola.export_text()
+    for valor in ("0.133", "170", "0.115", "0.125", "160", "0.14", "150", "<150/100ms",
+                  ">300 <400/50ms", ">600", "actual", "S=0.115/"):
+        assert valor in texto, valor
+    assert not any("S=" in linea and "…" in linea for linea in texto.splitlines()
+                   if "ajuste R=" not in linea)  # El evento sí se corta
