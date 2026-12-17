@@ -8,8 +8,8 @@ from interfaz import Vista, abreviar_ajuste, dibujar, tabla_equipos
 from protocolo import interpretar
 import telemetria
 from sesion import Sesion, leer_historial, leer_sesion
-from vueltas import (COMPLETADA, INTERRUMPIDA, NULA, Monitor, clasificar, normalizar_ajuste,
-                     por_etiqueta, requisitos, resumir)
+from vueltas import (COMPLETADA, INTERRUMPIDA, NULA, Monitor, clasificar, clasificar_ultima,
+                     normalizar_ajuste, por_etiqueta, requisitos, resumir)
 
 
 def mensaje(accion, **campos):
@@ -219,6 +219,34 @@ def test_vueltas_simultaneas_no_se_mezclan(app):
     recibir(app, 20, "04", "END_LAP", time=9000)
     recibir(app, 20, "05", "PING", time=0)
     assert [e for e, _ in clasificar(app.equipos)] == ["04", "01", "02", "05"]
+
+
+def test_ranking_ultima_vuelta_y_la_mejor_nuestra(app):
+    # (equipo, tiempos): el nuestro cuenta con 9000 y los demás con la última.
+    for equipo, tiempos in (("01", (9000, 12000)), ("02", (8000, 10000)), ("03", (11000, 8500))):
+        for i, ms in enumerate(tiempos):
+            recibir(app, i * 100, equipo, "START_LAP")
+            recibir(app, i * 100 + ms / 1000, equipo, "END_LAP", time=ms)
+    recibir(app, 200, "02", "START_LAP")  # En curso: no cuenta
+    recibir(app, 200, "04", "START_LAP")  # Sin tiempo: al final
+    orden = [(e, v and v.tiempo_ms) for e, v in clasificar_ultima(app.equipos, "01")]
+    assert orden == [("03", 8500), ("01", 9000), ("02", 10000), ("04", None)]
+
+    def pantalla(ancho=100):
+        consola = Console(width=ancho, height=24, record=True, file=open("/dev/null", "w"))
+        consola.print(dibujar(app.equipos, app.vista, 201, ancho, 24))
+        return consola.export_text()
+
+    app.pulsar("r")
+    for ancho in (80, 100, 140):
+        texto = pantalla(ancho)
+        assert "Ranking" in texto and "puesto 2 de 3" in texto
+        assert "mejor (n.º 1)" in texto and "última (n.º 2)" in texto
+        assert "-0.50" in texto and "+1.00" in texto
+    app.pulsar("r")
+    assert app.vista.comparar and "por mejor vuelta" in pantalla()
+    app.pulsar("rc")
+    assert not app.vista.comparar and not app.vista.ranking
 
 
 def test_anotar_pid_de_la_ultima_vuelta(app):

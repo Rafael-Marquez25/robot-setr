@@ -36,6 +36,7 @@ Escucha `/SETR/2026/+/` en `193.147.79.117:21883` (`--host` y `--puerto`). Nuest
 | Tecla | Acción |
 |---|---|
 | `c` | Cambia entre nuestro coche y la comparativa de equipos |
+| `r` | Ranking con la última vuelta de cada equipo y la mejor nuestra. Otra vez, vuelve a la comparativa |
 | `p` | Anota el PID y la velocidad de nuestra última vuelta terminada. Vacío repite el último anotado |
 | `e` | Fija el PID y la velocidad de las vueltas que empiecen después. Vacío lo quita |
 | `n` | Anula la vuelta terminada cuyo número escribas (`5`), o la vuelve a validar. Vacío es la última |
@@ -85,6 +86,8 @@ eventos.
 - **Sin línea**: aproximado, se mide con la hora de llegada de los mensajes.
 - **Equipos**: se ordenan por su mejor vuelta de la sesión. `Dif.` es respecto
   a la nuestra y `Pérd./v` son las pérdidas de línea por vuelta.
+- **Ranking (`r`)**: cada equipo cuenta con su última vuelta completada de la sesión y el nuestro con
+  la mejor, así que no es una comparación en igualdad. La columna `Vuelta` dice cuál se usa.
 - **Mensajes incorrectos**: se cuentan (`Incorr.`) pero no se usan. Un equipo que envíe mal el JSON
   puede salir sin tiempos aunque dé vueltas.
 - **Distancia**: la que envía el coche, que puede no coincidir con la distancia final tras frenar.

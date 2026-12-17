@@ -304,6 +304,10 @@ class Aplicacion:
                 self.salir = True
             elif tecla == "c":
                 self.vista.comparar = not self.vista.comparar
+                self.vista.ranking = False
+            elif tecla == "r":
+                self.vista.ranking = not self.vista.ranking
+                self.vista.comparar = True
             elif tecla == "e":
                 self._preguntar(None)
             elif tecla == "p":

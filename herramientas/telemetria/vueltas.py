@@ -91,6 +91,10 @@ class Monitor:
         return min((v for v in self.vueltas if v.estado == COMPLETADA),
                    key=lambda v: v.tiempo_ms, default=None)
 
+    @property
+    def ultima_completada(self) -> Vuelta | None:
+        return next((v for v in reversed(self.vueltas) if v.estado == COMPLETADA), None)
+
     def conexion(self, conectado: bool, t: float) -> None:
         """Avisa de que la herramienta (no el coche) se conecta o se desconecta."""
         if not conectado and self.actual:
@@ -282,6 +286,14 @@ def clasificar(equipos: dict[str, Monitor]) -> list[tuple[str, Resumen]]:
     """Equipos por mejor vuelta. Los que aún no tienen tiempo van al final."""
     resumenes = [(equipo, resumir(m.vueltas)) for equipo, m in equipos.items()]
     return sorted(resumenes, key=lambda r: (r[1].mejor is None, r[1].mejor or 0, r[0]))
+
+
+def clasificar_ultima(equipos: dict[str, Monitor],
+                      propio: str) -> list[tuple[str, Vuelta | None]]:
+    """Equipos por su última vuelta completada, salvo el nuestro, que cuenta con la mejor."""
+    vueltas = [(equipo, m.mejor if equipo == propio else m.ultima_completada)
+               for equipo, m in equipos.items()]
+    return sorted(vueltas, key=lambda e: (e[1] is None, e[1].tiempo_ms if e[1] else 0, e[0]))
 
 
 def requisitos(v: Vuelta) -> list[tuple[bool | None, str]]:

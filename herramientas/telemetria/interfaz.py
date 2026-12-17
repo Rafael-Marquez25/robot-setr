@@ -11,7 +11,7 @@ from rich.text import Text
 
 from protocolo import leer_controladores, limpiar
 from vueltas import (COMPLETADA, EN_CURSO, INTERRUMPIDA, LIMITE_VUELTA_MS, NULA, Monitor,
-                     Resumen, Vuelta, clasificar, por_etiqueta, requisitos, resumir)
+                     Resumen, Vuelta, clasificar, clasificar_ultima, por_etiqueta, requisitos, resumir)
 
 ANCHO_DOS_COLUMNAS = 100
 ANCHO_TABLA_COMPLETA = 120  # Con dos columnas y menos ancho se ocultan datos secundarios
@@ -31,6 +31,7 @@ class Vista:
     pregunta: str = ""
     sesion: str = ""
     comparar: bool = False  # Pantalla de todos los equipos
+    ranking: bool = False  # En esa pantalla, por última vuelta en lugar de por la mejor
 
 
 def segundos(ms: float | None) -> str:
@@ -45,8 +46,10 @@ def _cabecera(equipos: dict[str, Monitor], vista: Vista, t: float) -> Text:
         texto.append(f"  último mensaje hace {t - monitor.ultimo_mensaje:.0f} s", "dim")
     if monitor.mensajes_invalidos:
         texto.append(f"  mensajes incorrectos: {monitor.mensajes_invalidos}", "bold red")
-    orden = clasificar(equipos)
-    con_tiempo = [equipo for equipo, r in orden if r.mejor is not None]
+    if vista.comparar and vista.ranking:
+        con_tiempo = [equipo for equipo, v in clasificar_ultima(equipos, vista.equipo) if v]
+    else:
+        con_tiempo = [equipo for equipo, r in clasificar(equipos) if r.mejor is not None]
     if vista.equipo in con_tiempo:
         texto.append(f"  puesto {con_tiempo.index(vista.equipo) + 1} de {len(con_tiempo)}", "bold")
     return texto
@@ -188,6 +191,7 @@ def _pie(monitor: Monitor, vista: Vista) -> Text:
     texto = Text.assemble(
         (" q", "bold"), " salir  ", ("c", "bold"),
         " nuestro coche  " if vista.comparar else " equipos  ",
+        ("r", "bold"), " por mejor  " if vista.comparar and vista.ranking else " ranking última  ",
         ("p", "bold"), " ajuste última  ", ("e", "bold"), " ajuste próximas  ",
         ("n", "bold"), " anular mejor  " if vista.comparar else " anular vuelta  ", (monitor.etiqueta, "cyan"),
         no_wrap=True, overflow="ellipsis")
@@ -205,17 +209,46 @@ def _ahora(m: Monitor, t: float) -> Text:
     return Text(f"hace {hace:.0f} s" if hace < 120 else f"hace {hace / 60:.0f} min", "dim")
 
 
+def _visibles(orden: list[tuple], propio: str, filas: int | None) -> list[tuple]:
+    """(puesto, (equipo, datos)) de los que caben. El nuestro se ve siempre."""
+    puestos = list(enumerate(orden, 1))
+    if filas is None or len(puestos) <= filas:
+        return puestos
+    visibles = puestos[:max(1, filas)]
+    if propio not in (equipo for _, (equipo, _) in visibles):
+        visibles[-1] = next(p for p in puestos if p[1][0] == propio)
+    return visibles
+
+
+def tabla_ranking(equipos: dict[str, Monitor], propio: str, filas: int, t: float) -> Table:
+    """La última vuelta de cada equipo contra la mejor nuestra."""
+    orden = clasificar_ultima(equipos, propio)
+    nuestra = equipos[propio].mejor
+    tabla = Table(expand=True, box=None, pad_edge=False)
+    tabla.add_column("#", justify="right", no_wrap=True)
+    tabla.add_column("Equipo", ratio=1, no_wrap=True, overflow="ellipsis")
+    for nombre in ("Tiempo", "Dif."):
+        tabla.add_column(nombre, justify="right", no_wrap=True)
+    for nombre in ("Vuelta", "Ahora"):
+        tabla.add_column(nombre, no_wrap=True)
+    for puesto, (equipo, v) in _visibles(orden, propio, filas):
+        m = equipos[equipo]
+        diferencia = "" if equipo == propio or None in (v, nuestra) else (
+            f"{(v.tiempo_ms - nuestra.tiempo_ms) / 1000:+.2f}")
+        cual = "mejor" if equipo == propio else "última"
+        tabla.add_row(str(puesto) if v else "—",
+                      Text(f"{limpiar(equipo)[:12]} {m.nombre}".strip()),
+                      segundos(v.tiempo_ms if v else None), diferencia,
+                      f"{cual} (n.º {v.numero})" if v else "—", _ahora(m, t),
+                      style="bold green" if equipo == propio else "")
+    return tabla
+
+
 def tabla_equipos(equipos: dict[str, Monitor], propio: str, filas: int | None = None,
                   completa: bool = True, t: float | None = None) -> Table:
     """Clasificación. `t` solo se da en vivo, para mostrar qué hace cada coche."""
     orden = clasificar(equipos)
-    puestos = list(enumerate(orden, 1))
-    if filas is not None and len(puestos) > filas:
-        # Si no caben todos, el nuestro se ve siempre.
-        visibles = puestos[:max(1, filas)]
-        if propio not in (equipo for _, (equipo, _) in visibles):
-            visibles[-1] = next(p for p in puestos if p[1][0] == propio)
-        puestos = visibles
+    puestos = _visibles(orden, propio, filas)
     nuestro = next((r.mejor for equipo, r in orden if equipo == propio), None)
 
     tabla = Table(expand=True, box=None, pad_edge=False)
@@ -256,10 +289,15 @@ def dibujar(equipos: dict[str, Monitor], vista: Vista, t: float, ancho: int,
     con_controladores = _vuelta_con_controladores(monitor)
     if vista.comparar:
         alto_eventos = max(3, cuerpo // 3)
-        tabla = tabla_equipos(equipos, vista.equipo, max(1, cuerpo - alto_eventos - 3),
-                              ancho >= ANCHO_DOS_COLUMNAS, t)
+        filas = max(1, cuerpo - alto_eventos - 3)
+        if vista.ranking:
+            titulo = "Ranking: última vuelta de cada equipo, mejor la nuestra (s)"
+            tabla = tabla_ranking(equipos, vista.equipo, filas, t)
+        else:
+            titulo = "Equipos, por mejor vuelta (s, cm)"
+            tabla = tabla_equipos(equipos, vista.equipo, filas, ancho >= ANCHO_DOS_COLUMNAS, t)
         raiz["cuerpo"].split_column(
-            Layout(Panel(tabla, title="Equipos, por mejor vuelta (s, cm)")),
+            Layout(Panel(tabla, title=titulo)),
             Layout(_eventos(vista.eventos_equipos, alto_eventos - 2), size=alto_eventos))
         return raiz
     if ancho < ANCHO_DOS_COLUMNAS:
