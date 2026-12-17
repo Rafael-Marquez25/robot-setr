@@ -8,7 +8,15 @@ void follow_line(int error) {
   int left = BASE_SPEED + (int)correction;
   int right = BASE_SPEED - (int)correction;
 
-  left = constrain(left,-MAX_PWM/2,MAX_PWM); //Limitamos de 0 a 255.
+  // Si la rueda exterior pasa de MAX_PWM, bajamos las dos lo mismo: se conserva la diferencia
+  // entre ruedas (el giro) y se frena un poco. Recortar solo la exterior quitaba giro en las curvas
+  int over = max(left, right) - MAX_PWM;
+  if (over > 0) {
+    left -= over;
+    right -= over;
+  }
+
+  left = constrain(left,-MAX_PWM/2,MAX_PWM); //Limitamos de -127 a 255
   right = constrain(right,-MAX_PWM/2,MAX_PWM);
 
   set_left_motor(left);

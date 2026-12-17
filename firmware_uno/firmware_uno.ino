@@ -79,7 +79,8 @@ static void line_task(void *params) {
           send_event(EVT_LINE_FOUND);
           line_lost = false;
         }
-        if (error != 0) {
+        // Solo si se ve claro hacia qué lado está: el ruido de ir centrados no debe cambiarlo
+        if (abs(error) > SIDE_MIN_ERROR) {
           last_error = error;
         }
         follow_line(error);
@@ -92,7 +93,7 @@ static void line_task(void *params) {
         }
         if (xTaskGetTickCount() - search_start < pdMS_TO_TICKS(SEARCH_TIMEOUT_MS)) {
           // Giramos como si la línea estuviera en el extremo donde la vimos por última vez
-          follow_line(last_error > 0 ? IR_SCALE : -IR_SCALE);
+          follow_line(last_error > 0 ? IR_ERROR_MAX : -IR_ERROR_MAX);
         } else {
           stop_motors();
           race_finished = true;
