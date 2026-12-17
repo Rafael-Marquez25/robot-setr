@@ -32,6 +32,21 @@ static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 volatile bool race_started = false; // Lo activa el GO del ESP32
 volatile bool race_finished = false;
 
+// Lecturas de los IR durante la vuelta, para VISIBLE_LINE. Las cuenta line_task y las lee obstacle_task
+static volatile uint16_t ir_reads = 0;
+static volatile uint16_t ir_reads_visible = 0;
+
+// Porcentaje de lecturas con línea, en décimas: 900 = 90.0 %
+static int visible_line_tenths() {
+  // Son de 2 bytes: sin sección crítica line_task podría cambiarlas a mitad de lectura
+  taskENTER_CRITICAL();
+  uint16_t total = ir_reads;
+  uint16_t visible = ir_reads_visible;
+  taskEXIT_CRITICAL();
+
+  return total == 0 ? 0 : (int)(visible * 1000UL / total);
+}
+
 // TAREA COMUNICACION SERIAL
 static void serial_task(void *params) {
   //Apuntamos cuando ha entrado
@@ -73,9 +88,14 @@ static void line_task(void *params) {
     update_led(line_visible); //LED verde si tiene línea
 
     if(race_started && !race_finished) {
+      ir_reads++;
+      if (line_visible) {
+        ir_reads_visible++;
+      }
       //Aquí usamos el error para correguir los moores
       if (line_visible) {
         if (line_lost) {
+          send_event(EVT_SEARCH_END);
           send_event(EVT_LINE_FOUND);
           line_lost = false;
         }
@@ -121,6 +141,8 @@ static void obstacle_task(void *params) {
         stop_motors();
         send_event_value(EVT_OBSTACLE, static_cast<int>(distance_cm + 0.5f));
         send_event(EVT_END_LAP);
+        // Detrás de END_LAP: si fuera antes, publicarlo alargaría el tiempo oficial
+        send_event_value(EVT_VISIBLE_LINE, visible_line_tenths());
       }
     }
     xTaskDelayUntil(&last_wake, OBSTACLE_TASK_PERIOD_TICKS);
