@@ -16,8 +16,6 @@
 constexpr char MQTT_SERVER[] = "193.147.79.117";
 constexpr uint16_t MQTT_PORT = 21883;
 constexpr char MQTT_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/";
-// Fuera del topic oficial: el ajuste no es un mensaje de la wiki.
-constexpr char MQTT_TUNING_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/ajuste";
 constexpr uint32_t WIFI_RETRY_MS = 10000;
 constexpr uint32_t MQTT_RETRY_MS = 5000;
 constexpr uint32_t MQTT_KEEPALIVE_MS = 60000;
@@ -125,58 +123,6 @@ static bool publish_event(const char *action, const char *field = nullptr,
     return publish_message(MQTT_TOPIC, message, action, qos);
 }
 
-// En el orden en que los envía el UNO: KP, KD y velocidad de cada modo, y el cambio de modo.
-static const char *const TUNING_CODES[] = {
-    EVT_KP, EVT_KD, EVT_SPEED,
-    EVT_SOFT_KP, EVT_SOFT_KD, EVT_SOFT_SPEED,
-    EVT_TIGHT_KP, EVT_TIGHT_KD, EVT_TIGHT_SPEED,
-    EVT_SOFT_ENTER, EVT_TIGHT_ENTER, EVT_TIGHT_EXIT,
-    EVT_TIGHT_EXIT_MS, EVT_STRAIGHT_ENTER, EVT_STRAIGHT_CONFIRM,
-};
-constexpr size_t TUNING_COUNT = sizeof(TUNING_CODES) / sizeof(TUNING_CODES[0]);
-constexpr size_t TUNING_GAINS = 9; // Los primeros son de los modos, de tres en tres
-
-// Listas sin nombres de campo para que el mensaje sea corto: ver la telemetría.
-static void publish_tuning(const uint32_t *values) {
-    static const char *const MODES[] = {"recta", "suave", "cerrada"};
-    JsonDocument message;
-    for (size_t i = 0; i < TUNING_GAINS; i++) {
-        if (i % 3 == 2) {
-            message[MODES[i / 3]][i % 3] = values[i];
-        } else {
-            message[MODES[i / 3]][i % 3] = values[i] / static_cast<double>(TUNING_SCALE);
-        }
-    }
-    for (size_t i = TUNING_GAINS; i < TUNING_COUNT; i++) {
-        message["cambio"][i - TUNING_GAINS] = values[i];
-    }
-    publish_message(MQTT_TUNING_TOPIC, message, "ajuste", MQTT_QOS_1);
-}
-
-// Guarda un valor del ajuste y, con el último, lo publica si han llegado todos.
-static bool handle_tuning(const char *code, uint32_t value) {
-    static uint32_t values[TUNING_COUNT];
-    static uint32_t received = 0; // Un bit por valor
-
-    for (size_t i = 0; i < TUNING_COUNT; i++) {
-        if (strcmp(code, TUNING_CODES[i]) != 0) {
-            continue;
-        }
-        values[i] = value;
-        received |= 1UL << i;
-        if (i == TUNING_COUNT - 1) {
-            if (received == (1UL << TUNING_COUNT) - 1) {
-                publish_tuning(values);
-            } else {
-                Serial.println("Ajuste incompleto, no se publica");
-            }
-            received = 0;
-        }
-        return true;
-    }
-    return false;
-}
-
 static void publish_pending_ping() {
     if (!lap_active) {
         return;
@@ -253,7 +199,7 @@ static bool handle_frame(char *frame) {
         } else if (strcmp(frame, EVT_VISIBLE_LINE) == 0 && value <= 1000) {
             publish_event("VISIBLE_LINE", "value", value);
         } else {
-            return handle_tuning(frame, value);
+            return false;
         }
     } else if (strcmp(frame, EVT_ACK) == 0) {
         Serial.println("ACK recibido");
