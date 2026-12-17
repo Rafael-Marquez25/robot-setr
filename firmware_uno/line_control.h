@@ -10,6 +10,10 @@
 #define KP 0.10
 #define KD 0.19  // Subir solo cuando KP esté ajustado
 
+// Velocidad según el error: BASE_SPEED es la de ir centrado y se le resta SPEED_DROP por cada
+// 1000 de error, de forma continua (con error 1000, BASE_SPEED - SPEED_DROP). 0 = velocidad fija
+#define SPEED_DROP 0
+
 // Ajustamos la velociadd cada lado con el error.
 void follow_line(int error);
 

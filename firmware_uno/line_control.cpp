@@ -1,12 +1,16 @@
 #include "line_control.h"
 #include "motors.h"
+#include "ir_sensor.h"
 
 static int last_error = 0;
 
 void follow_line(int error) {
+  // Más despacio cuanto más lejos de la línea: en las curvas deja margen para girar
+  int speed = BASE_SPEED - (int)((long)SPEED_DROP * abs(error) / IR_SCALE);
+
   float correction = KP*error + KD*(error - last_error);
-  int left = BASE_SPEED + (int)correction;
-  int right = BASE_SPEED - (int)correction;
+  int left = speed + (int)correction;
+  int right = speed - (int)correction;
 
   // Si la rueda exterior pasa de MAX_PWM, bajamos las dos lo mismo: se conserva la diferencia
   // entre ruedas (el giro) y se frena un poco. Recortar solo la exterior quitaba giro en las curvas
