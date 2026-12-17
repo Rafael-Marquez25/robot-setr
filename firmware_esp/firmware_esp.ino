@@ -17,9 +17,16 @@ constexpr char MQTT_SERVER[] = "193.147.79.117";
 constexpr uint16_t MQTT_PORT = 21883;
 constexpr char MQTT_TOPIC[] = "/SETR/2026/" MQTT_TEAM_ID "/";
 constexpr uint32_t WIFI_RETRY_MS = 10000;
-constexpr uint32_t MQTT_RETRY_MS = 5000;
+constexpr uint32_t MQTT_RETRY_MS = 500;
 constexpr uint32_t MQTT_KEEPALIVE_MS = 60000;
 constexpr unsigned long LAP_PING_PERIOD_US = 4000000UL;
+constexpr uint8_t EVENT_QUEUE_LEN = 64;
+
+struct pending_event {
+    const char *action;
+    const char *field; // nullptr si no lleva valor
+    uint32_t value;
+};
 
 static WiFiClient client;
 static Adafruit_MQTT_Client mqtt(&client, MQTT_SERVER, MQTT_PORT);
@@ -30,8 +37,9 @@ static uint32_t last_mqtt_activity_ms;
 static bool lap_start_attempted = false;
 static bool lap_active = false;
 static uint32_t lap_started_at_ms;
-static bool end_lap_pending = false;
-static uint32_t end_lap_ms;
+static pending_event event_queue[EVENT_QUEUE_LEN];
+static uint8_t event_queue_head = 0;
+static uint8_t event_queue_count = 0;
 static volatile bool lap_ping_pending = false;
 
 static void on_lap_ping_timer() {
@@ -138,12 +146,37 @@ static void publish_pending_ping() {
     }
 }
 
-// Se reintenta hasta recibir el PUBACK: sin END_LAP la vuelta no es válida.
+// Los eventos del UNO esperan aquí: si MQTT se corta, se envían al reconectar.
+static void queue_event(const char *action, const char *field = nullptr, uint32_t value = 0) {
+    // Antes de START_LAP solo pueden ser restos de una vuelta anterior al reinicio del ESP.
+    if (!lap_start_attempted) {
+        Serial.printf("Evento ignorado antes de la vuelta: %s\n", action);
+        return;
+    }
+
+    // El último hueco se reserva para END_LAP: sin él la vuelta no es válida.
+    const bool is_end_lap = strcmp(action, "END_LAP") == 0;
+    const uint8_t limit = is_end_lap ? EVENT_QUEUE_LEN : EVENT_QUEUE_LEN - 1;
+    if (event_queue_count >= limit) {
+        Serial.printf("Cola llena, evento descartado: %s\n", action);
+        return;
+    }
+
+    event_queue[(event_queue_head + event_queue_count) % EVENT_QUEUE_LEN] = {action, field, value};
+    event_queue_count++;
+}
+
+// Envía uno por pasada, en orden, y solo lo saca de la cola al recibir el PUBACK.
 // Si solo se pierde la confirmación, puede llegar duplicado.
-static void publish_pending_end_lap() {
-    if (end_lap_pending && mqtt_ready() &&
-        publish_event("END_LAP", "time", end_lap_ms)) {
-        end_lap_pending = false;
+static void publish_pending_events() {
+    if (event_queue_count == 0 || !mqtt_ready()) {
+        return;
+    }
+
+    const pending_event &event = event_queue[event_queue_head];
+    if (publish_event(event.action, event.field, event.value)) {
+        event_queue_head = (event_queue_head + 1) % EVENT_QUEUE_LEN;
+        event_queue_count--;
     }
 }
 
@@ -195,32 +228,31 @@ static bool handle_frame(char *frame) {
         }
 
         if (strcmp(frame, EVT_OBSTACLE) == 0 && value > 0) {
-            publish_event("OBSTACLE_DETECTED", "distance", value);
+            queue_event("OBSTACLE_DETECTED", "distance", value);
         } else if (strcmp(frame, EVT_VISIBLE_LINE) == 0 && value <= 1000) {
-            publish_event("VISIBLE_LINE", "value", value);
+            queue_event("VISIBLE_LINE", "value", value);
         } else {
             return false;
         }
     } else if (strcmp(frame, EVT_ACK) == 0) {
         Serial.println("ACK recibido");
     } else if (strcmp(frame, EVT_LINE_LOST) == 0) {
-        publish_event("LINE_LOST");
+        queue_event("LINE_LOST");
     } else if (strcmp(frame, EVT_END_LAP) == 0) {
         if (lap_active) {
             // El tiempo se fija aquí: los reintentos no lo alargan.
-            end_lap_ms = millis() - lap_started_at_ms;
+            queue_event("END_LAP", "time", millis() - lap_started_at_ms);
             lap_active = false;
             stop_lap_ping_timer();
-            end_lap_pending = true;
         } else {
             Serial.println("EL ignorado: no hay una vuelta activa");
         }
     } else if (strcmp(frame, EVT_SEARCH_START) == 0) {
-        publish_event("INIT_LINE_SEARCH");
+        queue_event("INIT_LINE_SEARCH");
     } else if (strcmp(frame, EVT_SEARCH_END) == 0) {
-        publish_event("STOP_LINE_SEARCH");
+        queue_event("STOP_LINE_SEARCH");
     } else if (strcmp(frame, EVT_LINE_FOUND) == 0) {
-        publish_event("LINE_FOUND");
+        queue_event("LINE_FOUND");
     } else {
         return false;
     }
@@ -254,6 +286,6 @@ void loop() {
     }
     publish_pending_ping();
     maintain_connection();
-    publish_pending_end_lap();
+    publish_pending_events();
     try_start_lap();
 }
