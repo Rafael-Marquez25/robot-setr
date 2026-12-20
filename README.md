@@ -28,13 +28,13 @@ Para calcular el error de desviación sobre la línea hemos utilizado los tres i
 
 Lo primero que hicimos fue hacer una lectura de estos infrarrojos (con `test/test_infrarrojo`) para poder conocer qué valores daban sobre la línea negra y sobre el suelo medio grisáceo del aula: sobre el suelo leen **0-300** y sobre la cinta **800-1000**. Con esos valores, cada lectura se normaliza a 0-1000 (300 → 0, 800 → 1000), y un sensor "ve la línea" si su valor normalizado llega a 300.
 
-El error es una media ponderada en la que el sensor central pesa 0:
+Para el error damos a cada sensor una posición (izquierdo −1000, centro 0, derecho +1000) y hacemos la **media de esas posiciones ponderada con lo que lee cada uno**. Como el centro pesa 0, queda:
 
 `error = 1000 · (derecho − izquierdo) / (izquierdo + centro + derecho)`
 
-Da 0 con la línea centrada, negativo si está a la izquierda y positivo si está a la derecha, entre −1000 y +1000. Como es continuo, el coche corrige más cuanto más se aleja de la línea.
+Centrada da 0, a la derecha positivo y a la izquierda negativo. Por ejemplo, con 0 / 1000 / 300 sale ≈ 230: un poco a la derecha.
 
-Cuando el centro ya no ve la línea y solo la ve un extremo, la fórmula se queda en ±1000 aunque la línea se siga escapando. En ese caso sumamos lo que le falta a ese extremo para verla entera: cuanto menos la ve, más error, hasta unos ±1700. Si ningún sensor la ve, no hay error y se pasa a buscar la línea.
+Si solo la ve un extremo, la fórmula se queda en ±1000 aunque la línea se siga escapando, así que le sumamos lo que le falta a ese extremo para verla entera, hasta unos ±1700. Si ningún sensor la ve, se pasa a buscar la línea.
 
 ## Ajuste del controlador
 
