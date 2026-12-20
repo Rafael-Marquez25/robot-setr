@@ -29,7 +29,7 @@
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;
 static const float ULTRASOUND_MIN_CM = 2.0f;
-static const float OBSTACLE_STOP_CM = 13.0f; // Decide parar aquí; luego frena 1-3 cm (la wiki pide parar a 5-8 cm)
+static const float OBSTACLE_STOP_CM = 13.0f; // Al detectarlo aquí corta los motores; con la inercia se queda a unos 6 cm (la wiki pide 5-8 cm)
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 

@@ -84,7 +84,7 @@ El LED RGB (con FastLED) se pone **verde** si alguno de los tres infrarrojos ve 
 
 ## Parada ante el obstáculo
 
-`obstacle_task` mide con el ultrasonidos en cada tick. El umbral de parada lo fuimos ajustando en pista hasta **13 cm**, teniendo en cuenta lo que el coche sigue avanzando después de cortar los motores, para que se quede entre 5 y 8 cm del obstáculo.
+`obstacle_task` mide con el ultrasonidos en cada tick. Cuando detecta el obstáculo a **13 cm** o menos, corta los motores en ese momento. Con la inercia el coche todavía avanza unos 7 cm, así que se queda a unos **6 cm**, dentro de los 5-8 cm que pide la wiki. Ese umbral lo fuimos ajustando en pista.
 
 Además, la distancia que enviamos es la real con el coche ya parado, no la del momento en que lo detecta: después de parar seguimos midiendo hasta que dos medidas seguidas difieren menos de 0,4 cm (como mucho unos 320 ms) y esa es la que va en `OB`. Detrás van `EL` y `VL`; VISIBLE_LINE va después de END_LAP para no alargar el tiempo oficial.
 
