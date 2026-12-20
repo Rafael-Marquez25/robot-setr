@@ -67,13 +67,13 @@ Nuestro ajuste fue **completamente empírico** y, algo importante, en cada exper
 
 ## Control de motores
 
-Cada lado del coche recibe una velocidad con signo: positiva hacia delante, negativa hacia atrás y 0 parado. En `motors.cpp` se traduce al pin de dirección y a un PWM saturado entre 0 y 255. Al arrancar, primero dejamos los motores parados y después activamos el STBY del driver, para que el coche no se mueva solo al encenderlo.
+En `motors.cpp`, la velocidad de cada lado (positiva hacia delante, negativa hacia atrás) se traduce al pin de dirección y a un PWM saturado entre 0 y 255 con `constrain()`.
 
 El PD suma la corrección a la rueda izquierda y la resta a la derecha. Si la rueda exterior pasa de 255, bajamos las dos lo mismo: así se conserva la diferencia entre ruedas, que es lo que hace girar, y solo se frena un poco. Al principio recortábamos solo la exterior y en las curvas perdíamos giro. La rueda interior puede ir hacia atrás, hasta −127, para girar más cerrado.
 
 ## Pérdida y búsqueda de línea
 
-Cuando ningún infrarrojo ve la línea, el UNO envía una sola vez `LL` (LINE_LOST) y `SS` (INIT_LINE_SEARCH) y empieza a buscarla. Para buscarla giramos hacia el último lado donde la vimos: le pasamos al controlador un error de ±2000, más que el máximo normal, para que gire fuerte hacia ese lado. Ese lado solo lo apuntamos cuando el error pasa de 200, porque por debajo es ruido de ir centrados y podría cambiarlo.
+Cuando ningún infrarrojo ve la línea, el UNO envía una sola vez `LL` (LINE_LOST) y `SS` (INIT_LINE_SEARCH) y empieza a buscarla. Para buscarla giramos hacia el último lado donde la vimos: le pasamos al controlador un error de ±2000, más que el máximo normal, para que gire fuerte hacia ese lado.
 
 - Si la encuentra antes de **5 s**, lo que da la wiki, envía `SE` (STOP_LINE_SEARCH) y `LF` (LINE_FOUND) y sigue con la vuelta.
 - Si pasan 5 s sin encontrarla, para el coche y cierra la vuelta con `EL` (END_LAP).
@@ -84,17 +84,13 @@ El LED RGB (con FastLED) se pone **verde** si alguno de los tres infrarrojos ve 
 
 ## Parada ante el obstáculo
 
-`obstacle_task` mide con el ultrasonidos en cada tick. Cuando detecta el obstáculo a **13 cm** o menos, corta los motores en ese momento. Con la inercia el coche todavía avanza unos 7 cm, así que se queda a unos **6 cm**, dentro de los 5-8 cm que pide la wiki. Ese umbral lo fuimos ajustando en pista.
+`obstacle_task` mide con el ultrasonidos en cada tick. Cuando detecta el obstáculo a **13 cm** o menos, corta los motores en ese momento. Con la inercia el coche todavía avanza unos cuantos cm, así que se queda a unos **6 cm**. Este umbral lo fuimos ajustando en pista.
 
-Además, la distancia que enviamos es la real con el coche ya parado, no la del momento en que lo detecta: después de parar seguimos midiendo hasta que dos medidas seguidas difieren menos de 0,4 cm (como mucho unos 320 ms) y esa es la que va en `OB`. Detrás van `EL` y `VL`; VISIBLE_LINE va después de END_LAP para no alargar el tiempo oficial.
+También, la distancia que enviamos es la real con el coche ya parado, no la del momento en que lo detecta: después de parar seguimos midiendo hasta que dos medidas seguidas difieren menos de 0,4 cm (como mucho unos 320 ms) y esa es la que va en `OB`. Detrás van `EL` y `VL`.
 
 ## Resultados en pista
 
-Los tiempos los registramos con nuestra herramienta de telemetría (`herramientas/telemetria`), que escucha el MQTT y guarda cada vuelta con su ajuste.
-
-- **15 dic:** con los ajustes agresivos del principio (KP 0,15-0,19, KD 0,22-0,3, velocidad 155-190) no completábamos ninguna vuelta. La primera completa llegó bajando a solo proporcional y velocidad 140: **12,23 s**. Al añadir el derivativo las pérdidas de línea bajaron de 4 a 1 por vuelta (**9,81 s**) y, subiendo poco a poco, acabamos el día con **9,09 y 9,11 s** (velocidad 160, KP 0,129, KD 0,09).
-- **17 dic, mañana:** probamos tres controladores (recta, curva suave y curva cerrada), pero eran más lentos y perdían más la línea (10-11 s con 8-12 pérdidas) que el PD único (9,1 s con 1-2 pérdidas), así que volvimos al PD.
-- **17 dic, circuito oficial:** con velocidad 180, KP 0,10 y KD 0,19 hicimos **3 vueltas limpias de 3: 8,91, 8,79 y 8,81 s**. Con KD 0,20 llegamos a 8,69 s, pero era menos fiable.
+Rafa pon AQUÍ LO DE TELEMETRÍA.
 
 ## Vídeos
 
