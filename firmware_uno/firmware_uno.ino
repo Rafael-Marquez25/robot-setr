@@ -24,7 +24,7 @@
 #define STOPPED_DELTA_CM 0.4f
 #define STOP_MAX_TICKS 20
 
-#define SEARCH_TIMEOUT_MS 2000
+#define SEARCH_TIMEOUT_MS 5000 // La wiki da 5 s para recuperar la línea
 
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;

@@ -20,6 +20,25 @@ Para nuestro programa hemos querido dividir el código en **tareas periódicas**
 - **Cola de eventos de FreeRTOS** (8 huecos). `line_task` y `obstacle_task` dejan sus eventos en la cola sin esperar (espera 0), para no frenarse si está llena, y solo `serial_task` escribe en el puerto. Así dos tareas nunca mezclan sus tramas.
 - **Contadores de VISIBLE_LINE** (`ir_reads`, `ir_reads_visible`). Son de 16 bits y el UNO es de 8 bits, así que se leen dentro de `taskENTER_CRITICAL()` para que `line_task` no los cambie a mitad de lectura.
 
+## Protocolo serie entre el UNO y el ESP32
+
+El UNO y el ESP32 se comunican por el puerto serie a **9600 baudios, 8N1**, con el interruptor S1 en la posición CAM. Para los mensajes definimos un protocolo de tramas de texto sencillo, con el mismo `protocol.h` en las dos placas:
+
+- Cada trama va entre llaves: `{CÓDIGO}` o `{CÓDIGO:valor}`, con 16 caracteres como máximo.
+- El receptor lee carácter a carácter: `{` empieza una trama (y descarta lo que hubiera a medias), `}` la cierra, y si pasa de 16 caracteres se descarta. Así una trama partida o rota no bloquea el receptor.
+
+Del ESP32 al UNO solo va `GO`, el permiso para empezar la vuelta, que el ESP32 envía después de publicar START_LAP. Al encender, el UNO deja el coche parado y no lo mueve hasta recibir `{GO}`; entonces responde `{ACK}` y empieza la carrera, una sola vez.
+
+Del UNO al ESP32 van los eventos, y el ESP32 publica cada uno en MQTT:
+
+- `LL` → LINE_LOST
+- `SS` → INIT_LINE_SEARCH
+- `SE` → STOP_LINE_SEARCH
+- `LF` → LINE_FOUND
+- `OB:cm` → OBSTACLE_DETECTED, con la distancia
+- `EL` → END_LAP (el tiempo lo pone el ESP32)
+- `VL:valor` → VISIBLE_LINE, en décimas de porcentaje (900 = 90,0 %)
+
 ## Cálculo del error
 
 Para calcular el error de desviación sobre la línea hemos utilizado los tres infrarrojos, usando su **valor analógico**.
@@ -45,6 +64,37 @@ Nuestro ajuste fue **completamente empírico** y, algo importante, en cada exper
 - `BASE_SPEED` **189**
 - `KP` **0,10**
 - `KD` **0,19265**
+
+## Control de motores
+
+Cada lado del coche recibe una velocidad con signo: positiva hacia delante, negativa hacia atrás y 0 parado. En `motors.cpp` se traduce al pin de dirección y a un PWM saturado entre 0 y 255. Al arrancar, primero dejamos los motores parados y después activamos el STBY del driver, para que el coche no se mueva solo al encenderlo.
+
+El PD suma la corrección a la rueda izquierda y la resta a la derecha. Si la rueda exterior pasa de 255, bajamos las dos lo mismo: así se conserva la diferencia entre ruedas, que es lo que hace girar, y solo se frena un poco. Al principio recortábamos solo la exterior y en las curvas perdíamos giro. La rueda interior puede ir hacia atrás, hasta −127, para girar más cerrado.
+
+## Pérdida y búsqueda de línea
+
+Cuando ningún infrarrojo ve la línea, el UNO envía una sola vez `LL` (LINE_LOST) y `SS` (INIT_LINE_SEARCH) y empieza a buscarla. Para buscarla giramos hacia el último lado donde la vimos: le pasamos al controlador un error de ±2000, más que el máximo normal, para que gire fuerte hacia ese lado. Ese lado solo lo apuntamos cuando el error pasa de 200, porque por debajo es ruido de ir centrados y podría cambiarlo.
+
+- Si la encuentra antes de **5 s**, lo que da la wiki, envía `SE` (STOP_LINE_SEARCH) y `LF` (LINE_FOUND) y sigue con la vuelta.
+- Si pasan 5 s sin encontrarla, para el coche y cierra la vuelta con `EL` (END_LAP).
+
+## LED
+
+El LED RGB (con FastLED) se pone **verde** si alguno de los tres infrarrojos ve la línea y **rojo** si no la ve ninguno. Lo actualiza `line_task` en cada lectura, pero solo llamamos a `FastLED.show()` cuando cambia el color.
+
+## Parada ante el obstáculo
+
+`obstacle_task` mide con el ultrasonidos en cada tick. El umbral de parada lo fuimos ajustando en pista hasta **13 cm**, teniendo en cuenta lo que el coche sigue avanzando después de cortar los motores, para que se quede entre 5 y 8 cm del obstáculo.
+
+Además, la distancia que enviamos es la real con el coche ya parado, no la del momento en que lo detecta: después de parar seguimos midiendo hasta que dos medidas seguidas difieren menos de 0,4 cm (como mucho unos 320 ms) y esa es la que va en `OB`. Detrás van `EL` y `VL`; VISIBLE_LINE va después de END_LAP para no alargar el tiempo oficial.
+
+## Resultados en pista
+
+Los tiempos los registramos con nuestra herramienta de telemetría (`herramientas/telemetria`), que escucha el MQTT y guarda cada vuelta con su ajuste.
+
+- **15 dic:** con los ajustes agresivos del principio (KP 0,15-0,19, KD 0,22-0,3, velocidad 155-190) no completábamos ninguna vuelta. La primera completa llegó bajando a solo proporcional y velocidad 140: **12,23 s**. Al añadir el derivativo las pérdidas de línea bajaron de 4 a 1 por vuelta (**9,81 s**) y, subiendo poco a poco, acabamos el día con **9,09 y 9,11 s** (velocidad 160, KP 0,129, KD 0,09).
+- **17 dic, mañana:** probamos tres controladores (recta, curva suave y curva cerrada), pero eran más lentos y perdían más la línea (10-11 s con 8-12 pérdidas) que el PD único (9,1 s con 1-2 pérdidas), así que volvimos al PD.
+- **17 dic, circuito oficial:** con velocidad 180, KP 0,10 y KD 0,19 hicimos **3 vueltas limpias de 3: 8,91, 8,79 y 8,81 s**. Con KD 0,20 llegamos a 8,69 s, pero era menos fiable.
 
 ## Vídeos
 
