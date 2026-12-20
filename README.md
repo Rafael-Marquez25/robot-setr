@@ -20,6 +20,32 @@ Para nuestro programa hemos querido dividir el código en **tareas periódicas**
 - **Cola de eventos de FreeRTOS** (8 huecos). `line_task` y `obstacle_task` dejan sus eventos en la cola sin esperar (espera 0), para no frenarse si está llena, y solo `serial_task` escribe en el puerto. Así dos tareas nunca mezclan sus tramas.
 - **Contadores de VISIBLE_LINE** (`ir_reads`, `ir_reads_visible`). Son de 16 bits y el UNO es de 8 bits, así que se leen dentro de `taskENTER_CRITICAL()` para que `line_task` no los cambie a mitad de lectura.
 
+## Cálculo del error
+
+*Autor: David (`firmware_uno/ir_sensor.cpp`).*
+
+El coche tiene tres infrarrojos (izquierdo, centro y derecho) y usamos su **valor analógico**, no solo "ve / no ve". Sobre el suelo leen 0-300 y sobre la cinta 800-1000, así que cada lectura se normaliza a 0-1000 (300 → 0, 800 → 1000). Un sensor "ve la línea" si su valor normalizado llega a 300.
+
+El error es una media ponderada en la que el sensor central pesa 0:
+
+`error = 1000 · (derecho − izquierdo) / (izquierdo + centro + derecho)`
+
+Da 0 con la línea centrada, negativo si está a la izquierda y positivo si está a la derecha, entre −1000 y +1000. Como es continuo, el coche corrige más cuanto más se aleja de la línea.
+
+Cuando el centro ya no ve la línea y solo la ve un extremo, la fórmula se queda en ±1000 aunque la línea se siga escapando. En ese caso sumamos lo que le falta a ese extremo para verla entera: cuanto menos la ve, más error, hasta unos ±1700. Si ningún sensor la ve, no hay error y se pasa a buscar la línea.
+
+## Ajuste del controlador
+
+*Autores: David y Rafa (`firmware_uno/line_control.h`).*
+
+El controlador es un **PD** (sin término integral): `corrección = KP · error + KD · (error − error anterior)`, que se suma a la rueda izquierda y se resta a la derecha sobre una velocidad base. Lo fuimos ajustando así:
+
+1. **Primera versión (14 dic):** solo proporcional, KP 0,1, a velocidad máxima (255).
+2. **Primero KP, a poca velocidad (15 dic):** bajamos a 130 y ajustamos KP con KD a 0. Un ajuste más agresivo (velocidad 185, KP 0,24, KD 0,45) no funcionó. Subiendo poco a poco llegamos a velocidad 160, KP 0,129 y KD 0,09, nuestro primer ajuste fiable: 9,09 y 9,11 s.
+3. **Varios controladores (17 dic, mañana):** probamos a cambiar de KP, KD y velocidad según el error (recta, curva suave y curva cerrada) y llegamos a 8,88 s, pero volvimos al PD único con el ajuste fiable.
+4. **Mejoras y ajuste de carrera (17 dic, tarde):** mejoramos el error cuando la línea se escapa por un extremo y, si una rueda pasa de 255, ahora bajamos las dos lo mismo para no perder giro en las curvas. Con eso ajustamos de nuevo desde cero: KD quita el zigzag al salir de las curvas. Con velocidad 180, KP 0,10 y KD 0,19 hicimos 3 vueltas limpias de 3 (8,91 / 8,79 / 8,81 s). Con KD 0,20 sacamos 8,69 s, pero era menos fiable.
+5. **Valores finales:** velocidad 189, KP 0,10 y KD 0,19265.
+
 ## Vídeos
 
 Prueba en el circuito oficial (17/12/2026):
