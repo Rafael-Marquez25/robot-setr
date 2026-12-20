@@ -32,7 +32,7 @@ Para el error damos a cada sensor una posición (izquierdo −1000, centro 0, de
 
 Centrada da 0, a la derecha positivo y a la izquierda negativo. Por ejemplo, con 0 / 1000 / 300 sale ≈ 230: un poco a la derecha.
 
-Si solo la ve un extremo, la fórmula se queda en ±1000 aunque la línea se siga escapando, así que le sumamos lo que le falta a ese extremo para verla entera, hasta unos ±1700. Si ningún sensor la ve, se pasa a buscar la línea.
+Cuando el centro ya no ve la línea y solo la ve un extremo, la fórmula da siempre ±1000, tanto si ese sensor tiene la línea debajo como si casi la está perdiendo por fuera. Para que el coche gire más cuanto más se escapa, sumamos lo que le falta a ese sensor para verla entera (1000 − su lectura), hasta unos ±1700. Si ningún sensor la ve, se pasa a buscar la línea.
 
 ## Ajuste del controlador
 
