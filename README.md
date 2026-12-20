@@ -22,8 +22,6 @@ Para nuestro programa hemos querido dividir el código en **tareas periódicas**
 
 ## Cálculo del error
 
-*Autor: David (`firmware_uno/ir_sensor.cpp`).*
-
 Para calcular el error de desviación sobre la línea hemos utilizado los tres infrarrojos, usando su **valor analógico**.
 
 Lo primero que hicimos fue hacer una lectura de estos infrarrojos (con `test/test_infrarrojo`) para poder conocer qué valores daban sobre la línea negra y sobre el suelo medio grisáceo del aula: sobre el suelo leen **0-300** y sobre la cinta **800-1000**. Con esos valores, cada lectura se normaliza a 0-1000 (300 → 0, 800 → 1000), y un sensor "ve la línea" si su valor normalizado llega a 300.
@@ -37,8 +35,6 @@ Centrada da 0, a la derecha positivo y a la izquierda negativo. Por ejemplo, con
 Si solo la ve un extremo, la fórmula se queda en ±1000 aunque la línea se siga escapando, así que le sumamos lo que le falta a ese extremo para verla entera, hasta unos ±1700. Si ningún sensor la ve, se pasa a buscar la línea.
 
 ## Ajuste del controlador
-
-*Autores: David y Rafa (`firmware_uno/line_control.h`).*
 
 El controlador es un **PD** (sin término integral): `corrección = KP · error + KD · (error − error anterior)`, que se suma a la rueda izquierda y se resta a la derecha sobre una velocidad base. Lo fuimos ajustando así:
 
