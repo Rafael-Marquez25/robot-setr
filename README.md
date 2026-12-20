@@ -24,7 +24,9 @@ Para nuestro programa hemos querido dividir el código en **tareas periódicas**
 
 *Autor: David (`firmware_uno/ir_sensor.cpp`).*
 
-El coche tiene tres infrarrojos (izquierdo, centro y derecho) y usamos su **valor analógico**, no solo "ve / no ve". Sobre el suelo leen 0-300 y sobre la cinta 800-1000, así que cada lectura se normaliza a 0-1000 (300 → 0, 800 → 1000). Un sensor "ve la línea" si su valor normalizado llega a 300.
+Para calcular el error de desviación sobre la línea hemos utilizado los tres infrarrojos, usando su **valor analógico**.
+
+Lo primero que hicimos fue hacer una lectura de estos infrarrojos (con `test/test_infrarrojo`) para poder conocer qué valores daban sobre la línea negra y sobre el suelo medio grisáceo del aula: sobre el suelo leen **0-300** y sobre la cinta **800-1000**. Con esos valores, cada lectura se normaliza a 0-1000 (300 → 0, 800 → 1000), y un sensor "ve la línea" si su valor normalizado llega a 300.
 
 El error es una media ponderada en la que el sensor central pesa 0:
 
