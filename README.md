@@ -2,10 +2,6 @@
 
 ## FreeRTOS en el Arduino UNO
 
-*Autor: David (estructura y tareas). La cola de eventos y los contadores de VISIBLE_LINE son de Rafa.*
-
-El firmware del UNO (`firmware_uno/firmware_uno.ino`) usa la librería **Arduino FreeRTOS** (Richard Barry). En `setup()` se inicializan los motores, el puerto serie, el LED y el ultrasonidos, y se crean las tareas; `loop()` se queda vacío porque todo el trabajo lo hacen ellas.
-
 ### División del programa en tareas periódicas
 
 Para nuestro programa hemos querido dividir el código en **tareas periódicas**, una por cada trabajo del coche, para que cada una se ejecute a su ritmo y con su prioridad. Todas esperan con `xTaskDelayUntil`, que mantiene el periodo fijo. Son tres tareas:
