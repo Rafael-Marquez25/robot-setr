@@ -16,16 +16,20 @@
 #define LINE_TASK_PRIORITY 3
 #define LINE_TASK_STACK 192
 
-#define OBSTACLE_TASK_PERIOD_TICKS 4 // Aproximadamente 64 ms en el UNO
+#define OBSTACLE_TASK_PERIOD_TICKS 1 // ~16 ms: a 64 ms el coche avanzaba ~6 cm entre medidas y no paraba en 5-8 cm
 #define OBSTACLE_TASK_PRIORITY 2
 #define OBSTACLE_TASK_STACK 160
+// Al parar se mide en cada ciclo (~16 ms) hasta que dos medidas seguidas difieren menos de
+// STOPPED_DELTA_CM: el coche ya está quieto. Como mucho STOP_MAX_TICKS ciclos (~320 ms)
+#define STOPPED_DELTA_CM 0.4f
+#define STOP_MAX_TICKS 20
 
 #define SEARCH_TIMEOUT_MS 2000
 
 static const byte PIN_TRIGGER = 13;
 static const byte PIN_ECHO = 12;
 static const float ULTRASOUND_MIN_CM = 2.0f;
-static const float OBSTACLE_STOP_CM = 14.0f;
+static const float OBSTACLE_STOP_CM = 13.0f; // Decide parar aquí; luego frena 1-3 cm (la wiki pide parar a 5-8 cm)
 
 static Ultrasounds ultrasounds(PIN_TRIGGER, PIN_ECHO);
 
@@ -139,7 +143,23 @@ static void obstacle_task(void *params) {
           distance_cm >= ULTRASOUND_MIN_CM && distance_cm <= OBSTACLE_STOP_CM) {
         race_finished = true;
         stop_motors();
-        send_event_value(EVT_OBSTACLE, static_cast<int>(distance_cm + 0.5f));
+        // La distancia que se envía es la real con el coche ya parado, no la de cuando la detectó.
+        // OBSTACLE_DETECTED va antes de END_LAP: medimos solo hasta que está quieto para perder lo mínimo
+        float stopped_cm = distance_cm; // Si no hay medidas válidas, la de la detección
+        float previous_cm = distance_cm;
+        for (int i = 0; i < STOP_MAX_TICKS; i++) {
+          vTaskDelay(1);
+          float measured;
+          if (!ultrasounds.getUltrasounds(measured) || measured < ULTRASOUND_MIN_CM) {
+            continue;
+          }
+          stopped_cm = measured;
+          if (fabs(measured - previous_cm) < STOPPED_DELTA_CM) {
+            break; // Dos medidas iguales: ya no se mueve
+          }
+          previous_cm = measured;
+        }
+        send_event_value(EVT_OBSTACLE, static_cast<int>(stopped_cm + 0.5f));
         send_event(EVT_END_LAP);
         // Detrás de END_LAP: si fuera antes, publicarlo alargaría el tiempo oficial
         send_event_value(EVT_VISIBLE_LINE, visible_line_tenths());
