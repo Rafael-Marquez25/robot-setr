@@ -36,13 +36,15 @@ Cuando el centro ya no ve la línea y solo la ve un extremo, la fórmula da siem
 
 ## Ajuste del controlador
 
-El controlador es un **PD** (sin término integral): `corrección = KP · error + KD · (error − error anterior)`, que se suma a la rueda izquierda y se resta a la derecha sobre una velocidad base. Lo fuimos ajustando así:
+El controlador es un **PD** (sin término integral): `corrección = KP · error + KD · (error − error anterior)`, que se suma a la rueda izquierda y se resta a la derecha sobre una velocidad base (`BASE_SPEED`).
 
-1. **Primera versión (14 dic):** solo proporcional, KP 0,1, a velocidad máxima (255).
-2. **Primero KP, a poca velocidad (15 dic):** bajamos a 130 y ajustamos KP con KD a 0. Un ajuste más agresivo (velocidad 185, KP 0,24, KD 0,45) no funcionó. Subiendo poco a poco llegamos a velocidad 160, KP 0,129 y KD 0,09, nuestro primer ajuste fiable: 9,09 y 9,11 s.
-3. **Varios controladores (17 dic, mañana):** probamos a cambiar de KP, KD y velocidad según el error (recta, curva suave y curva cerrada) y llegamos a 8,88 s, pero volvimos al PD único con el ajuste fiable.
-4. **Mejoras y ajuste de carrera (17 dic, tarde):** mejoramos el error cuando la línea se escapa por un extremo y, si una rueda pasa de 255, ahora bajamos las dos lo mismo para no perder giro en las curvas. Con eso ajustamos de nuevo desde cero: KD quita el zigzag al salir de las curvas. Con velocidad 180, KP 0,10 y KD 0,19 hicimos 3 vueltas limpias de 3 (8,91 / 8,79 / 8,81 s). Con KD 0,20 sacamos 8,69 s, pero era menos fiable.
-5. **Valores finales:** velocidad 189, KP 0,10 y KD 0,19265.
+Lo primero que hicimos fue poner una **velocidad baja** (`BASE_SPEED` 130) y únicamente un **controlador proporcional** (KP 0,12). Lo probábamos en el circuito y, mientras completase la vuelta, subíamos un poco la velocidad y con ella el proporcional. Cuando vimos que por ahí no podíamos mejorar más, añadimos el **derivativo**.
+
+Nuestro ajuste fue **completamente empírico** y, algo importante, en cada experimento **modificábamos una sola cosa**: la velocidad, el proporcional o el derivativo. Si zigzagueaba, bajábamos el proporcional; si se nos iba de la línea, subíamos el derivativo. Así hasta acabar con:
+
+- `BASE_SPEED` **189**
+- `KP` **0,10**
+- `KD` **0,19265**
 
 ## Vídeos
 
