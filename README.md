@@ -295,9 +295,9 @@ entre todos los equipos, sin contar un tiempo imposible de otro equipo (1,9 s).
 
 Prueba en el circuito oficial (17/12/2026):
 
-<video src="docs/videos/prueba-circuito-17dic.mp4" controls muted width="480"></video>
+<a href="docs/videos/prueba-circuito-17dic.mp4"><img src="docs/videos/prueba-circuito-17dic.webp" alt="Prueba del robot en el circuito oficial (17/12/2026)" width="320"></a>
 
-Si no se ve el reproductor: [abrir el vídeo](docs/videos/prueba-circuito-17dic.mp4).
+Animación sin sonido, en bucle. Pulsa sobre ella para abrir el [vídeo original (mp4)](docs/videos/prueba-circuito-17dic.mp4).
 
 ---
 
