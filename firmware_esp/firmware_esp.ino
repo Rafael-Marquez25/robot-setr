@@ -156,7 +156,12 @@ static void queue_event(const char *action, const char *field = nullptr, uint32_
 
     // El último hueco se reserva para END_LAP: sin él la vuelta no es válida.
     const bool is_end_lap = strcmp(action, "END_LAP") == 0;
-    const uint8_t limit = is_end_lap ? EVENT_QUEUE_LEN : EVENT_QUEUE_LEN - 1;
+    uint8_t limit;
+    if (is_end_lap) {
+        limit = EVENT_QUEUE_LEN;
+    } else {
+        limit = EVENT_QUEUE_LEN - 1;
+    }
     if (event_queue_count >= limit) {
         Serial.printf("Cola llena, evento descartado: %s\n", action);
         return;
