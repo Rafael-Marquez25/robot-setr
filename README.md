@@ -212,26 +212,6 @@ puede retrasarse algo más, hasta 0,4 s, como el de 4290 ms de la captura.
 
 ---
 
-## 3. Experimento: tres controladores PD
-
-El 17/12 por la mañana probé a mejorar el seguimiento de línea, que es la parte de David (commits
-`6475630`, `4be84bd`, `376b70f` y `377c8c3`):
-
-- Separé el giro de búsqueda del PD.
-- Dividí el control en **tres modos con histéresis**: recta, curva suave y curva cerrada. Cada uno
-  tenía su `KP`, `KD` y velocidad, y se cambiaba de modo según el error y durante cuánto tiempo se
-  mantenía.
-- Hice que el coche publicara su ajuste en `/SETR/2026/01/ajuste` al empezar cada vuelta, para que la
-  telemetría etiquetara las vueltas automáticamente.
-
-**Resultado**: según la telemetría, con estos modos las vueltas eran de 10,0 a 11,2 s, con 7 a 12
-pérdidas de línea. Con un único PD bien ajustado se hacían 9,1 s. David lo revirtió (`6af07a3`) y
-seguimos afinando el PD único, que es el que lleva el firmware final (`KP 0.10`, `KD 0.19265`,
-`BASE_SPEED 189`). La conclusión fue que, en este circuito, cambiar de controlador en las transiciones
-introducía más oscilación de la que quitaba.
-
----
-
 ## 4. Herramienta de telemetría (hecha con IA)
 
 Código y manual completo: [`herramientas/telemetria/`](herramientas/telemetria/README.md).
@@ -286,7 +266,6 @@ nuestro coche, 108 de ellas completadas.
 | 15/12 | KP 0.11, KD 0, V 140 | 10,14 s |
 | 15/12 | KP 0.105, KD 0.078, V 150 | 9,30 s |
 | 15/12 | KP 0.129, KD 0.09, V 160 | 9,09 s |
-| 17/12 | Tres controladores (sección 3) | 10,06 s |
 | 17/12 | KP 0.10, KD 0.16–0.18, V 170 | 8,70 s |
 | 17/12 | **KP 0.10, KD 0.19265, V 189–191 (final)** | **8,60 s** |
 
