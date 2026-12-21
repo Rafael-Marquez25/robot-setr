@@ -5,8 +5,11 @@ static int last_error = 0;
 
 void follow_line(int error) {
   float correction = KP*error + KD*(error - last_error);
-  int left = BASE_SPEED + (int)correction;
-  int right = BASE_SPEED - (int)correction;
+  int giro = (int)correction;
+  int base = BASE_SPEED - min(30, abs(giro) / 3);
+
+  int left = base + giro;
+  int right = base - giro;
 
   // Si la rueda exterior pasa de MAX_PWM, bajamos las dos lo mismo: se conserva la diferencia
   // entre ruedas (el giro) y se frena un poco. Recortar solo la exterior quitaba giro en las curvas
