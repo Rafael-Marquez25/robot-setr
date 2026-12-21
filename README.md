@@ -297,7 +297,7 @@ Prueba en el circuito oficial (17/12/2026):
 
 <a href="docs/videos/prueba-circuito-17dic.mp4"><img src="docs/videos/prueba-circuito-17dic.webp" alt="Prueba del robot en el circuito oficial (17/12/2026)" width="320"></a>
 
-Animación sin sonido, en bucle. Pulsa sobre ella para abrir el [vídeo original (mp4)](docs/videos/prueba-circuito-17dic.mp4).
+Click [vídeo original (mp4)](docs/videos/prueba-circuito-17dic.mp4).
 
 ---
 
