@@ -48,7 +48,10 @@ static int visible_line_tenths() {
   uint16_t visible = ir_reads_visible;
   taskEXIT_CRITICAL();
 
-  return total == 0 ? 0 : (int)(visible * 1000UL / total);
+  if (total == 0) {
+    return 0;
+  }
+  return (int)(visible * 1000UL / total);
 }
 
 // TAREA COMUNICACION SERIAL
